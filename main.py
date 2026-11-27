@@ -191,7 +191,7 @@ def _thought_summary(
         return []
 
 
-PLUGIN_NAME = "astrbot_plugin_fish_heart"
+PLUGIN_NAME = "astrbot_plugin_fish_heart_fixed"
 VERSION = "0.4.8"
 
 # 注入钩子优先级：AstrBot 按优先级 **降序** 执行。
