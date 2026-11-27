@@ -1,5 +1,5 @@
-name: astrbot_plugin_fish_heart
-display_name: 鱼的心
+name: astrbot_plugin_fish_heart_fixed
+display_name: 鱼的心（修改版）
 short_desc: 给你的角色一颗跳动的心：九维情绪、五档状态、主动开口
 desc: |
   给你的大肥鱼一颗跳动的心，而不是一堆记忆。
@@ -16,9 +16,9 @@ desc: |
 
   命令：/心 status、calm、reset、tick、off、on、umo；/adult on、off、done、status
   数据目录：data/plugin_data/astrbot_plugin_fish_heart/
-version: 0.4.8
-author: Vivy33
-repo: "https://github.com/Vivy33/astrbot_plugin_fish_heart"
+version: 0.4.8.post1
+author: Vivy33 / pop0629
+repo: "https://github.com/pop0629/astrbot_plugin_fish_heart_fixed"
 astrbot_version: ">=4.24.2"
 support_platforms:
   - aiocqhttp
