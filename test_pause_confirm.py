@@ -148,5 +148,51 @@ f_mid = datetime(2026, 1, 2) + timedelta(minutes=35)
 check("跨零点：凌晨结束可推迟",
       apply_safe(bc, wkc, f_mid) == f_mid, apply_safe(bc, wkc, f_mid))
 
+# 吵醒后延迟入睡
+check("吵醒：方法存在", "_woken_bedtime_floor_ts" in src)
+check("吵醒：默认关闭",
+      'self._cfg("sleep.woken_delay_enabled", False)' in src)
+check("吵醒：默认 20 分钟",
+      'self._cfg("sleep.woken_delay_minutes", 20)' in src)
+check("吵醒：接入 _sleep_info", "woke_floor = self._woken_bedtime_floor_ts()" in src)
+check("吵醒：只推 bed_dt", "bed_dt = cand2" in src)
+check("吵醒：每次都记时间戳",
+      'self.state["last_woken_ts"] = now_ts\n        if now_ts - last < 30 * 60:' in src)
+check("吵醒：schema 两项",
+      '"woken_delay_enabled"' in _sch and '"woken_delay_minutes"' in _sch)
+
+# 只推入睡，起床不变；推迟后剩余不足 1h 不推
+def woke_apply(bed, wake, woken_ts, delay=20, min_hours=1.0):
+    floor = woken_ts + delay * 60
+    if bed.timestamp() >= floor:
+        return bed
+    cand = datetime.fromtimestamp(floor)
+    if (wake - cand).total_seconds() >= min_hours * 3600:
+        return cand
+    return bed
+
+base_b, base_w = window(23*60+30, 7*60+30)
+# 23:40 被吵醒 + 20 分钟 = 00:00，原入睡 23:30 -> 推到 00:00
+t1 = datetime(2026,1,1,23,40)
+r1 = woke_apply(base_b, base_w, t1.timestamp())
+check("吵醒：入睡推迟到 00:00", r1.hour == 0 and r1.minute == 0, r1)
+check("吵醒：起床不变", base_w == datetime(2026,1,2,7,30))
+check("吵醒：睡眠变短", (base_w - r1) < (base_w - base_b), (base_w-r1, base_w-base_b))
+
+# 凌晨 6:50 被吵醒 + 20 = 07:10，剩 20 分钟 -> 不推
+t2 = datetime(2026,1,2,6,50)
+check("吵醒：剩余不足 1h 不推",
+      woke_apply(base_b, base_w, t2.timestamp()) == base_b,
+      woke_apply(base_b, base_w, t2.timestamp()))
+
+# 延迟可调：改 45 分钟
+r3 = woke_apply(base_b, base_w, t1.timestamp(), delay=45)
+check("吵醒：分钟数可调", r3.minute == 25, r3)
+
+# 吵醒时间早于入睡点 -> 不推
+t4 = datetime(2026,1,1,22,0)
+check("吵醒：早于入睡点不推",
+      woke_apply(base_b, base_w, t4.timestamp()) == base_b)
+
 print(f"\n--- fish_heart_fixed 判定: {ok}/{total} ---")
 sys.exit(0 if ok == total else 1)

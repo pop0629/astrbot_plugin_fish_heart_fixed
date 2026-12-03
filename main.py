@@ -7449,6 +7449,30 @@ class EmotionCore(Star):
                 return an_day
         return base_day
 
+    def _woken_bedtime_floor_ts(self) -> float:
+        """被吵醒后的入睡下限时间戳。0 表示不限制。
+
+        吵醒后需要重新躺回去睡着，入睡点顺延 N 分钟；
+        起床点不变，睡眠时长相应变短。
+        """
+        if not bool(self._cfg("sleep.woken_delay_enabled", False)):
+            return 0.0
+        try:
+            mins = int(self._cfg("sleep.woken_delay_minutes", 20) or 0)
+        except (TypeError, ValueError):
+            mins = 20
+        if mins <= 0:
+            return 0.0
+        st = self.state
+        last = float(st.get("last_woken_ts", 0.0) or 0.0)
+        if last <= 0:
+            return 0.0
+        now = time.time()
+        # 只在「刚被吵醒」这个窗口内有意义：只影响当晚，跨过很久自然失效
+        if now - last > 6 * 3600.0:
+            return 0.0
+        return last + mins * 60.0
+
     def _adult_bedtime_floor_ts(self) -> float:
         """成人场景结束后的入睡下限时间戳。0 表示不限制。
 
@@ -7870,6 +7894,13 @@ class EmotionCore(Star):
                 bed_dt = cand
             else:
                 bed_dt = datetime.fromtimestamp(orig_bed_ts)
+        # 被吵醒后需要重新入睡：入睡点顺延，起床点不变。
+        woke_floor = self._woken_bedtime_floor_ts()
+        if woke_floor > 0 and bed_dt.timestamp() < woke_floor:
+            cand2 = datetime.fromtimestamp(woke_floor)
+            # 同样保留至少 1 小时睡眠，否则不推迟
+            if (wake_dt - cand2).total_seconds() >= 3600:
+                bed_dt = cand2
         in_base_sleep = sleep_len > 0 and (bed_dt.timestamp() <= now_ts < wake_dt.timestamp())
 
         # 优先判定：通宵后正在补睡（不论白天黑夜）
@@ -8435,12 +8466,19 @@ class EmotionCore(Star):
         return "\n".join(lines)
 
     def _note_woken(self, now_ts: float | None = None) -> bool:
-        """记一次"被消息吵醒"：30 分钟内只算一次，免得连发几条越吵越烦。"""
+        """记一次"被消息吵醒"。
+
+        两件事分开处理：
+        - `last_woken_ts` 每次都更新：延后入睡要靠它算「刚被吵醒」，
+          用 30 分钟节流会让延迟点一直停在第一次。
+        - 情绪结算（woken 事件）仍 30 分钟只算一次，免得连发几条越吵越烦。
+        返回 True 表示本次触发了情绪结算。
+        """
         now_ts = time.time() if now_ts is None else float(now_ts)
         last = float(self.state.get("last_woken_ts", 0.0) or 0.0)
+        self.state["last_woken_ts"] = now_ts
         if now_ts - last < 30 * 60:
             return False
-        self.state["last_woken_ts"] = now_ts
         self._apply_event("woken")
         return True
 
