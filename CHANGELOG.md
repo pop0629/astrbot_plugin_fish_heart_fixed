@@ -121,6 +121,14 @@
   「不要再磨我了」「不要这样逗我」这类句子会命中并直接结束场景。
   配合上图里的「不行」「不想」「退出」「不能继续」，日常对话误伤范围更大。
 
+### 移除
+- **刹车前确认机制**（`desire.pause_confirm_enabled` / `pause_confirm_turns`）。
+  该机制只是把「直接停」改成「先问一句你是想停吗」，无法解决撒娇被误判的根因；
+  `nl_stop_enabled` 关闭后它也已成空转代码。一并删除：
+  `_pause_confirm_enabled`、`_is_unambiguous_stop`、`_arm_pending_pause`、
+  `_clear_pending_pause`、`_pending_pause_active`、`_tick_pending_pause`
+  六个方法，三个 `adult_pending_pause_*` 状态字段，以及对应的注入提示。
+
 ### 兼容
 - 身体不适（「我不舒服」「有点难受」「我还没准备好」）**不受开关影响**，
   始终可以喊停，作为安全底线。

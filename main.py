@@ -1435,9 +1435,6 @@ def new_state() -> dict:
         "adult_paused": False,
         "adult_paused_reason": "",
         # 刹车前确认：检测到「疑似喊停」时先不入暂停，等一轮确认。
-        "adult_pending_pause_ts": 0.0,
-        "adult_pending_pause_left": 0,
-        "adult_pending_pause_text": "",
         # 0.4.0 成人模式：写法只在“身体层第一次允许的那一轮”注入一次；
         # 离开身体层（暂停/收尾/条件失效）时清掉，下次再进来重新注。
         "adult_doc_scene_done": False,
@@ -2757,68 +2754,6 @@ class EmotionCore(Star):
         """是否允许自然语言叫停。关闭后只认 /adult off 这类显式指令。"""
         return bool(self._cfg("desire.nl_stop_enabled", False))
 
-    def _pause_confirm_enabled(self) -> bool:
-        return bool(self._cfg("desire.pause_confirm_enabled", True))
-
-    def _is_unambiguous_stop(self, raw: str) -> bool:
-        """明确、无歧义的喊停：直接生效，不进确认流程。"""
-        pats = (
-            r"(?:^|[，,。！？!?；;\s])(?:不要了|不想了|算了|不来了|不做了)"
-            r"(?:$|[，,。！？!?；;\s])",
-            r"(?:^|[，,。！？!?；;\s])(?:快停|赶紧停|马上停|立刻停)"
-            r"(?:$|[，,。！？!?；;\s])",
-            r"^(?:不要|不行|不可以|停|别)$",
-        )
-        probe = raw.strip()
-        return any(re.search(p, probe) for p in pats)
-
-    def _arm_pending_pause(self, raw: str) -> None:
-        st = self.state
-        st["adult_pending_pause_ts"] = time.time()
-        st["adult_pending_pause_left"] = max(
-            1, int(self._cfg("desire.pause_confirm_turns", 1) or 1)
-        )
-        st["adult_pending_pause_text"] = (raw or "")[:60]
-        logger.info(
-            "[鱼的心] 疑似喊停，先确认（原话：%s）", st["adult_pending_pause_text"]
-        )
-
-    def _clear_pending_pause(self) -> None:
-        st = self.state
-        st["adult_pending_pause_ts"] = 0.0
-        st["adult_pending_pause_left"] = 0
-        st["adult_pending_pause_text"] = ""
-
-    def _pending_pause_active(self) -> bool:
-        return int(self.state.get("adult_pending_pause_left") or 0) > 0
-
-    def _tick_pending_pause(self, text: str) -> bool:
-        """每轮调用一次。返回 True 表示本轮消费了待确认状态。"""
-        st = self.state
-        if not self._pending_pause_active():
-            return False
-
-        st["adult_pending_pause_left"] = max(
-            0, int(st.get("adult_pending_pause_left") or 1) - 1
-        )
-
-        if text:
-            if any(k in text for k in ("继续", "不是", "别停", "不要停", "没让你停")):
-                self._clear_pending_pause()
-                logger.info("[鱼的心] 确认结果：继续，取消待暂停")
-                return True
-            if self._is_unambiguous_stop(text):
-                self._clear_pending_pause()
-                self._pause_adult("二次确认喊停")
-                return True
-
-        if not self._pending_pause_active():
-            self._clear_pending_pause()
-            if not st.get("adult_paused"):
-                self._pause_adult("待确认超时，保守暂停")
-            return True
-        return True
-
     def _pause_adult(self, reason: str) -> None:
         st = self.state
         st["adult_paused"] = True
@@ -2941,11 +2876,6 @@ class EmotionCore(Star):
         if self._sage_active():
             return False
 
-        # 刹车前确认：上一轮挂起了「疑似喊停」，本轮先结算。
-        if self._pending_pause_active():
-            if self._tick_pending_pause(raw):
-                return False
-
         # 先摘掉肯定短语和“不要紧/不用/没事”这类非暂停用法。
         probe = raw
         # 只摘掉真正的肯定/邀请；不要把“可以继续”整段摘掉，否则
@@ -3012,15 +2942,7 @@ class EmotionCore(Star):
                 or self._adult_scene_active()
                 or st.get("adult_paused")
             ):
-                if has_discomfort or not self._pause_confirm_enabled():
-                    self._clear_pending_pause()
-                    self._pause_adult("明确说了停/不要")
-                elif self._is_unambiguous_stop(raw):
-                    self._clear_pending_pause()
-                    self._pause_adult("明确说了停/不要")
-                else:
-                    # 模糊喊停：先挂起确认，不撤销许可。
-                    self._arm_pending_pause(raw)
+                self._pause_adult("说了停/不要")
             return False
 
         # 亲密完成：场景或成人层已激活，又出现明确完成词或亲密互动后的自然软收尾 → 贤者模式。
@@ -5060,19 +4982,6 @@ class EmotionCore(Star):
             desire_block = self._desire_injection(umo, proactive=False)
             if desire_block and self._attach_injection(request, desire_block):
                 self._dbg("已注入主动的欲: %s", desire_block.replace("\n", " / "))
-
-            # 刹车前确认：他上一句像是要停，但不一定是真的停，先问一句。
-            if self._pending_pause_active():
-                pending_block = (
-                    "\n\n[内部状态：刹车前确认]\n"
-                    "他上一句听起来像是想停"
-                    f"（原话：{self.state.get('adult_pending_pause_text', '')}），"
-                    "但很可能只是让你轻一点、慢一点，或者是在关心你。"
-                    "这一轮先别直接收场，用一句话确认：比如问他「你是想停吗，还是我轻一点？」。"
-                    "语气自然，不要像审核。他说继续就继续，他说停再停。"
-                )
-                if self._attach_injection(request, pending_block):
-                    self._dbg("已注入刹车前确认提示")
 
             # 睡眠状态单独注入：它不受心境节流影响，睡着时每一轮都要让她知道
             sleep_block = self._sleep_injection(now_dt, for_owner=woken_is_owner)

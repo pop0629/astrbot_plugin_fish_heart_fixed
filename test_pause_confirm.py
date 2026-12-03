@@ -2,8 +2,6 @@
 """fish_heart_fixed 的判定逻辑测试（不加载整个插件）。
 
 只抽取改动涉及的两个正则与新方法语义做验证：
-  1) 关怀句式不能算喊停
-  2) 明确喊停仍然立即生效
   3) 模糊喊停进入待确认
   4) 待确认的三种收敛结果
 """
@@ -41,7 +39,6 @@ def check(name, cond, extra=""):
 def is_care(t):
     return bool(ns["ADULT_CARE_RE"].search(t) or ns["ADULT_CARE_SOFT_RE"].search(t))
 
-# ---- 关怀句式（不应算喊停）----
 CARE = [
     "我扶着呢你按照自己的节奏来不舒服就停下哦",   # 真实日志原话
     "你不舒服就说",
@@ -61,64 +58,18 @@ STOP = [
 for t in STOP:
     check(f"喊停不误判为关怀 [{t[:10]}]", not is_care(t))
 
-# ---- 明确 vs 模糊（模拟 _is_unambiguous_stop 的正则）----
-PATS = (
-    r"(?:^|[，,。！？!?；;\s])(?:不要了|不想了|算了|不来了|不做了)(?:$|[，,。！？!?；;\s])",
-    r"(?:^|[，,。！？!?；;\s])(?:快停|赶紧停|马上停|立刻停)(?:$|[，,。！？!?；;\s])",
-    r"^(?:不要|不行|不可以|停|别)$",
-)
-def unambiguous(t):
-    return any(re.search(p, t.strip()) for p in PATS)
-
-for t in ["不要了", "算了", "快停", "停", "不要"]:
-    check(f"明确喊停 [{t}]", unambiguous(t))
-for t in ["停下来哦", "不舒服就停下", "等等", "累了", "先停一下"]:
-    check(f"模糊不算明确 [{t}]", not unambiguous(t))
-
-# ---- 待确认收敛逻辑（纯状态机复现）----
-class Pending:
-    def __init__(self, turns=1):
-        self.left = turns
-    def active(self):
-        return self.left > 0
-    def tick(self, text):
-        if not self.active():
-            return "idle"
-        self.left = max(0, self.left - 1)
-        if text:
-            if any(k in text for k in ("继续", "不是", "别停", "不要停", "没让你停")):
-                self.left = 0
-                return "resume"
-            if unambiguous(text):
-                self.left = 0
-                return "pause"
-        if not self.active():
-            self.left = 0
-            return "timeout"
-        return "waiting"
-
-p = Pending(1)
-check("确认：说继续 -> 恢复", p.tick("继续吧") == "resume")
-
-p = Pending(1)
-check("确认：再说停 -> 暂停", p.tick("不要了") == "pause")
-
-p = Pending(1)
-check("确认：无回应 -> 超时暂停", p.tick("今天天气不错") == "timeout")
-
-p = Pending(2)
-check("确认：多轮等待", p.tick("嗯") == "waiting")
-check("确认：第二轮超时", p.tick("嗯") == "timeout")
-
-p = Pending(2)
-check("确认：中途否定继续", p.tick("不是 我没事") == "resume")
-
 # 自然语言叫停总开关（nl_stop_enabled）
 check("开关：方法存在", "_nl_stop_enabled" in src)
 check("开关：默认关闭", 'self._cfg("desire.nl_stop_enabled", False)' in src)
 check("开关：判定前生效", "if not self._nl_stop_enabled()" in src)
 check("开关：身体不适不受限", 
       "if not self._nl_stop_enabled() and not has_discomfort:" in src)
+check("确认机制：方法已移除",
+      "_pause_confirm_enabled" not in src and "_arm_pending_pause" not in src)
+check("确认机制：状态字段已移除", "adult_pending_pause" not in src)
+check("确认机制：schema 已移除",
+      '"pause_confirm_enabled"' not in
+      open("/var/minis/workspace/fh_fixed/_conf_schema.json", encoding="utf-8-sig").read())
 check("开关：schema 已定义", 
       '"nl_stop_enabled"' in open("/var/minis/workspace/fh_fixed/_conf_schema.json", encoding="utf-8-sig").read())
 
