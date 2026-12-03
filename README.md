@@ -1,8 +1,13 @@
-# 鱼的心 · astrbot_plugin_fish_heart
+# 鱼 heart · astrbot_plugin_fish_heart_fixed
 
 **给她一颗会变的心，而不是一堆记忆。**
 
 AstrBot 4.x 插件 · 纯标准库 · 零第三方依赖 · 平台 `aiocqhttp`（OneBot v11）
+
+> 仓库：<https://github.com/pop0629/astrbot_plugin_fish_heart_fixed>（分支 `new`）
+>
+> fork 自 [Vivy33/astrbot_plugin_fish_heart](https://github.com/Vivy33/astrbot_plugin_fish_heart)（MIT），
+> 在原版基础上修正了拒绝判定误触发、补齐刹车前确认与延后入睡等行为。
 
 > 和记忆插件的分工：记忆插件管**她记得什么**，鱼的心管**她此刻是什么心情、在惦记什么**。
 > 两者互不改写——本插件不建第二套记忆、不碰任何已有记忆数据。
@@ -25,7 +30,7 @@ AstrBot 4.x 插件 · 纯标准库 · 零第三方依赖 · 平台 `aiocqhttp`�
 
 ## 快速开始
 
-1. 把 `astrbot_plugin_fish_heart` 整个目录放进 `AstrBot/data/plugins/`
+1. 把 `astrbot_plugin_fish_heart_fixed` 整个目录放进 `AstrBot/data/plugins/`
 2. 重启 AstrBot，或在插件管理页重载
 3. 在目标会话发 `/心 umo`，把返回的 `platform:MessageType:session_id` 填进 `proactive.target_umo`
 
@@ -49,7 +54,7 @@ AstrBot 4.x 插件 · 纯标准库 · 零第三方依赖 · 平台 `aiocqhttp`�
 14. [常见问题](#14-常见问题)
 15. [许可](#15-许可)
 
-> 最新版本 **0.4.8**：优化插件配置页分区与可读性，全部 16 个功能分组统一加上「【核心 / 玩法 / 进阶 / 排障】图标 + 模块名 · 关键词」标题并精简组级提示，按使用频率重排顺序（将特别的日子、每日小气象、小约定提至中段玩法区），所有配置键与默认值完全兼容。完整变更见 [CHANGELOG.md](CHANGELOG.md)。
+> 最新版本 **0.4.12**：对话里的「不要了」「停」不再自动结束成人场景——新增自然语言叫停总开关（默认关闭，只认 `/adult off`，身体不适仍可随时喊停）；成人场景进行中会推迟入睡，起床点保持不变；修复场景拖到起床点附近结束时产生零睡眠的问题。以上开关默认关闭，不开启时行为与 0.4.8 完全一致。完整变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ---
 
@@ -325,20 +330,50 @@ AstrBot 4.x 插件 · 纯标准库 · 零第三方依赖 · 平台 `aiocqhttp`�
 - **没有开关口令**：「打开成人模式」只是一句普通的话。对话里的自然邀请（「我想要你 / 今晚别走了」这类）或 `/adult on` 都能打开。
 - **写法注入**：打开那一轮注入一次 `adult_mode_spec.md`（写法约束，约 620 字），挂在 `extra_user_content_parts` 末尾并 `mark_as_temp()`——不改 system prompt、不回存历史，下一轮自动消失，一个场景只注一次。文件只约束写法（场景具体、动作有序、声音不断档、不补没发生过的事），不放行任何内容；自定义强度可以把自己的文件填进 `desire.adult_mode_doc`。
 - **自然收尾**：「先这样 / 抱一会儿就好 / 今天就到这里 / 晚安」关闭场景，不算喊停；长期 `/adult on` 保留。
-- **暂停**：「不要 / 停 / 不舒服 / 不想」立即暂停；「不要紧 / 不用 / 没事」不算暂停。
+- **暂停**：默认只认显式指令 `/adult off` 与身体不适（「我不舒服 / 有点难受 / 我还没准备好」）。
+  `desire.nl_stop_enabled` 默认关闭——对话里的「不要了 / 停 / 算了」不再自动结束场景，
+  因为「不要再磨我了」这类撒娇会被裸「不要」误判。打开则恢复旧行为：
+  明确喊停立即暂停，模糊喊停先问一句「你是想停吗」（`pause_confirm_enabled`）。
+  「不要紧 / 不用 / 没事」两种模式下都不算暂停。
 - **自然语言同意**：`我想要你 / 不要停` 这类可直接给场景；`可以继续 / 抱我` 这类必须她刚问过或场景已建立；单独的「继续」不算。
 - 欲高不等于同意，同意也不等于她现在就想要。她可以拒绝、可以只要抱抱。
-- **贤者模式**：不管是对话自然进入还是 `/adult on` 长期同意下打开的身体层，说完明确收束词（如「完事了 / 我好了 / 结束了 / 满足了 / 缴械了 / 我出来了 / 擦一擦 / 去洗个澡」等，默认满 2 分钟即可），或本轮有过明确亲密互动且持续 ≥5 分钟后自然说「抱一会儿 / 睡觉吧 / 晚安 / 歇会儿 / 先这样」，都会算一次「完成」——欲按 `sage_drop_ratio`（默认 0.6）掉到 60 以下（100→40、60→24，下限 20），并进入 2 小时冷却期：期间不主动推进、成人层显示「贤者期」，到点自动恢复。**身体不适或单独喊「停 / 不要」不算完成、不扣欲**；未进亲密互动的日常晚安不会误触发；也可以随时发 `/adult done` 手动收束。
+- **贤者模式**：不管是对话自然进入还是 `/adult on` 长期同意下打开的身体层，说完明确收束词（如「完事了 / 我好了 / 结束了 / 满足了 / 缴械了 / 我出来了 / 擦一擦 / 去洗个澡」等，默认满 2 分钟即可），或本轮有过明确亲密互动且持续 ≥5 分钟后自然说「抱一会儿 / 睡觉吧 / 晚安 / 歇会儿 / 先这样」，都会算一次「完成」——欲按 `sage_drop_ratio`（默认 0.6）掉到 60 以下（100→40、60→24，下限 20），并进入 2 小时冷却期：期间不主动推进、成人层显示「贤者期」，到点自动恢复。**身体不适不算完成、不扣欲**（自 0.4.9 起，`nl_stop_enabled` 关闭时对话里的「停 / 不要」也不再算喊停）；未进亲密互动的日常晚安不会误触发；也可以随时发 `/adult done` 手动收束。
+- **延后入睡**：`desire.adult_postpone_sleep` 默认关闭。开启后场景进行中不判入睡，
+  场景结束后再等 `adult_postpone_minutes`（默认 10）分钟才入睡；
+  **起床点按原作息不变**，这一晚睡眠时长相应变短。
+  若推迟后剩余睡眠不足 1 小时，则放弃推迟、保持原定入睡点，交给熬夜 / 通宵逻辑接管。
 
 ---
 
 ## 8. 安装
 
-1. 把 `astrbot_plugin_fish_heart` 整个目录放到 `AstrBot/data/plugins/`
+### 从仓库克隆（推荐，可直接 `git pull` 升级）
+
+```bash
+cd AstrBot/data/plugins
+git clone -b new https://github.com/pop0629/astrbot_plugin_fish_heart_fixed.git
+```
+
+### 手动安装
+
+1. 把 `astrbot_plugin_fish_heart_fixed` 整个目录放到 `AstrBot/data/plugins/`
 2. 重启 AstrBot（或在插件管理页重载）
 3. 打开插件配置，至少填好 **目标会话 UMO**——在目标会话发 `/心 umo` 可查
 
 要求 AstrBot `>= 4.24.2`，平台 `aiocqhttp`。4.24.2 起可在插件详情页「页面」打开 Web 面板，4.25.3 起在侧边栏「扩展功能」里也有入口。
+
+### 从原版迁移
+
+本插件 `name` 为 `astrbot_plugin_fish_heart_fixed`，数据目录独立，**不会覆盖原版数据**。
+从 `astrbot_plugin_fish_heart` 迁移旧状态：
+
+```bash
+python3 data/plugins/astrbot_plugin_fish_heart_fixed/migrate_data.py --dry-run
+python3 data/plugins/astrbot_plugin_fish_heart_fixed/migrate_data.py
+```
+
+迁移 `state.json`、`adult_mode_spec.md` 与 `*_config.json`，自动备份，坏 JSON 会被拒绝。
+确认无误后再卸载原版插件。
 
 ---
 
@@ -528,7 +563,7 @@ AstrBot 4.x 插件 · 纯标准库 · 零第三方依赖 · 平台 `aiocqhttp`�
 全部状态在一个文件：
 
 ```text
-data/plugin_data/astrbot_plugin_fish_heart/state.json
+data/plugin_data/astrbot_plugin_fish_heart_fixed/state.json
 ```
 
 里面只保存插件运行所需的轻量状态：
@@ -592,7 +627,7 @@ data/plugin_data/astrbot_plugin_fish_heart/state.json
 这句话里没有句末标点（切不出多段就原样发一条）。分段发送默认开启，如确需关闭可在配置 JSON 里将 `proactive.segment_reply` 设为 `false`。
 
 **面板打不开 / 读不到状态？**
-先确认 AstrBot ≥ 4.24.2，再确认插件已重载。4.24.2–4.25.2 只有插件详情页的「页面 → 打开页面」，侧边栏没有入口。4.29+ 仍看不到，访问 `http://<地址>:6185/api/plugin/detail?name=astrbot_plugin_fish_heart` 看 `pages` 字段。
+先确认 AstrBot ≥ 4.24.2，再确认插件已重载。4.24.2–4.25.2 只有插件详情页的「页面 → 打开页面」，侧边栏没有入口。4.29+ 仍看不到，访问 `http://<地址>:6185/api/plugin/detail?name=astrbot_plugin_fish_heart_fixed` 看 `pages` 字段。
 
 **改完配置要重启吗？**
 改 `state` 相关不用；改插件代码或 `_conf_schema.json` 需要重载插件。
