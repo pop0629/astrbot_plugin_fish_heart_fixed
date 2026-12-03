@@ -460,6 +460,12 @@
         "description": "确认等待轮数",
         "hint": "挂起确认后等几轮。期间他说继续就取消，再次喊停就真停，超时未回应则保守暂停。默认 1 轮。"
       },
+      "nl_stop_enabled": {
+        "type": "bool",
+        "default": false,
+        "description": "自然语言叫停",
+        "hint": "关闭后，对话里说「不要了」「停」「算了」都不会触发暂停，只有发送 /adult off 指令才会叫停。开启则按原逻辑识别对话里的喊停。默认关闭。"
+      },
       "adult_consent_hours": {
         "type": "float",
         "description": "成人向同意有效期（小时）",

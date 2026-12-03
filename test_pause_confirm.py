@@ -113,5 +113,14 @@ check("确认：第二轮超时", p.tick("嗯") == "timeout")
 p = Pending(2)
 check("确认：中途否定继续", p.tick("不是 我没事") == "resume")
 
+# 自然语言叫停总开关（nl_stop_enabled）
+check("开关：方法存在", "_nl_stop_enabled" in src)
+check("开关：默认关闭", 'self._cfg("desire.nl_stop_enabled", False)' in src)
+check("开关：判定前生效", "if not self._nl_stop_enabled()" in src)
+check("开关：身体不适不受限", 
+      "if not self._nl_stop_enabled() and not has_discomfort:" in src)
+check("开关：schema 已定义", 
+      '"nl_stop_enabled"' in open("/var/minis/workspace/fh_fixed/_conf_schema.json", encoding="utf-8-sig").read())
+
 print(f"\n--- fish_heart_fixed 判定: {ok}/{total} ---")
 sys.exit(0 if ok == total else 1)

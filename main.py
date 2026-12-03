@@ -2752,6 +2752,10 @@ class EmotionCore(Star):
         )
 
     # ---------- 刹车前确认 ----------
+    def _nl_stop_enabled(self) -> bool:
+        """是否允许自然语言叫停。关闭后只认 /adult off 这类显式指令。"""
+        return bool(self._cfg("desire.nl_stop_enabled", False))
+
     def _pause_confirm_enabled(self) -> bool:
         return bool(self._cfg("desire.pause_confirm_enabled", True))
 
@@ -2989,6 +2993,11 @@ class EmotionCore(Star):
             or bool(re.search(r"(^|[，,。！？!?\s])停($|[，,。！？!?\s])", probe))
         )
         if is_care:
+            stop_hit = False
+        # 自然语言叫停总开关：关闭后只认 /adult off 这类显式指令，
+        # 对话里的「不要了」「停」不再触发暂停。
+        # 但身体不适（我不舒服/有点难受）始终保留喊停，作为安全底线。
+        if not self._nl_stop_enabled() and not has_discomfort:
             stop_hit = False
         # 身体不适永远优先喊停；否则若同句含明确完成词（如「不要了，我到了」「停一下，完事了」），
         # 交由下面的贤者期结算（贤者期本身就会立即暂停身体层，同时正常掉欲）。
