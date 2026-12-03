@@ -122,5 +122,30 @@ check("开关：身体不适不受限",
 check("开关：schema 已定义", 
       '"nl_stop_enabled"' in open("/var/minis/workspace/fh_fixed/_conf_schema.json", encoding="utf-8-sig").read())
 
+# 成人场景延后入睡
+check("延后：方法存在", "_adult_bedtime_delay" in src)
+check("延后：默认关闭",
+      'self._cfg("desire.adult_postpone_sleep", False)' in src)
+check("延后：默认 90 分钟",
+      'self._cfg("desire.adult_postpone_minutes", 90)' in src)
+check("延后：入睡点后移", "bed_dt + timedelta(minutes=bed_delay)" in src)
+check("延后：起床同步后移", "wake_dt + timedelta(minutes=bed_delay)" in src)
+check("延后：场景判定", "_adult_scene_active()" in src)
+_sch = open("/var/minis/workspace/fh_fixed/_conf_schema.json", encoding="utf-8-sig").read()
+check("延后：schema 两项",
+      '"adult_postpone_sleep"' in _sch and '"adult_postpone_minutes"' in _sch)
+
+# 时长不变校验
+from datetime import datetime, timedelta
+def window(b0, w, delay):
+    sl = (w - b0) % 1440
+    wake = datetime(2026,1,1) + timedelta(days=1, minutes=w)
+    bed = wake - timedelta(minutes=sl)
+    return bed + timedelta(minutes=delay), wake + timedelta(minutes=delay)
+b, wk = window(23*60+30, 7*60+30, 0)
+b2, wk2 = window(23*60+30, 7*60+30, 90)
+check("延后：入睡确实推迟", (b2-b) == timedelta(minutes=90), b2-b)
+check("延后：睡眠时长不变", (wk2-b2) == (wk-b), (wk2-b2, wk-b))
+
 print(f"\n--- fish_heart_fixed 判定: {ok}/{total} ---")
 sys.exit(0 if ok == total else 1)

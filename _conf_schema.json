@@ -460,6 +460,18 @@
         "description": "确认等待轮数",
         "hint": "挂起确认后等几轮。期间他说继续就取消，再次喊停就真停，超时未回应则保守暂停。默认 1 轮。"
       },
+      "adult_postpone_sleep": {
+        "type": "bool",
+        "default": false,
+        "description": "成人场景延后入睡",
+        "hint": "开启后，成人场景进行中不会按时入睡，入睡点与起床点一起顺延，睡眠总时长不变。默认关闭。"
+      },
+      "adult_postpone_minutes": {
+        "type": "int",
+        "default": 90,
+        "description": "延后多少分钟",
+        "hint": "成人场景把入睡点往后推迟的分钟数，默认 90。仅在上一个开关开启时生效。"
+      },
       "nl_stop_enabled": {
         "type": "bool",
         "default": false,

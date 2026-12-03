@@ -16,7 +16,7 @@ desc: |
 
   命令：/心 status、calm、reset、tick、off、on、umo；/adult on、off、done、status
   数据目录：data/plugin_data/astrbot_plugin_fish_heart/
-version: 0.4.9
+version: 0.4.10
 author: Vivy33 / pop0629
 repo: "https://github.com/pop0629/astrbot_plugin_fish_heart_fixed"
 astrbot_version: ">=4.24.2"
