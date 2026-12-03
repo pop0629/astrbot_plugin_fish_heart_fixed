@@ -1445,6 +1445,7 @@ def new_state() -> dict:
         "adult_mode_doc_ts": 0.0,
         # 当前成人场景开始时间：判「完成」要看场景持续了多久
         "adult_scene_started_ts": 0.0,
+        "adult_scene_ended_ts": 0.0,
         # 本场景是否出现过明确成人信号（想要你/想亲你/强肯定）：
         # 只有这种场景里的「晚安/抱一会儿」才允许被当成「完成」。
         "adult_scene_intimate": False,
@@ -2825,6 +2826,7 @@ class EmotionCore(Star):
         st["adult_scene_consent_until"] = 0.0
         st["adult_ask_until"] = 0.0
         st["adult_scene_started_ts"] = 0.0
+        st["adult_scene_ended_ts"] = time.time()
         st["adult_scene_intimate"] = False
         st["adult_doc_scene_done"] = False
         logger.info("[鱼的心] 成人向已暂停（%s）", reason)
@@ -2837,6 +2839,7 @@ class EmotionCore(Star):
         st["adult_scene_consent_until"] = 0.0
         st["adult_ask_until"] = 0.0
         st["adult_scene_started_ts"] = 0.0
+        st["adult_scene_ended_ts"] = time.time()
         st["adult_scene_intimate"] = False
         st["adult_doc_scene_done"] = False
         logger.info("[鱼的心] 成人向自然收尾（%s）", reason)
@@ -7537,25 +7540,30 @@ class EmotionCore(Star):
                 return an_day
         return base_day
 
-    def _adult_bedtime_delay(self) -> int:
-        """成人场景进行中，把入睡时刻往后推的分钟数。0 表示不推。"""
+    def _adult_bedtime_floor_ts(self) -> float:
+        """成人场景结束后的入睡下限时间戳。0 表示不限制。
+
+        语义：场景一结束，先等 N 分钟缓一下再睡；只推迟入睡，
+        起床点仍按原作息，不跟着后移。
+        """
         if not bool(self._cfg("desire.adult_postpone_sleep", False)):
-            return 0
+            return 0.0
         try:
-            mins = int(self._cfg("desire.adult_postpone_minutes", 90) or 0)
+            mins = int(self._cfg("desire.adult_postpone_minutes", 10) or 0)
         except (TypeError, ValueError):
-            mins = 90
+            mins = 10
         if mins <= 0:
-            return 0
-        # 只有场景真正在跑的时候才延后：
-        # 已建场景、或刚进入亲密（场景起点 3 小时内）
-        if self._adult_scene_active():
-            return mins
+            return 0.0
         st = self.state
-        started = float(st.get("adult_scene_started_ts", 0.0) or 0.0)
-        if started > 0 and (time.time() - started) <= 3 * 3600.0:
-            return mins
-        return 0
+        now = time.time()
+        # 场景进行中：一直不睡，下限持续为「当前 + N 分钟」
+        if self._adult_scene_active():
+            return now + mins * 60.0
+        # 场景刚结束：下限 = 结束时刻 + N 分钟
+        ended = float(st.get("adult_scene_ended_ts", 0.0) or 0.0)
+        if ended > 0 and (now - ended) <= mins * 60.0:
+            return ended + mins * 60.0
+        return 0.0
 
     @staticmethod
     def _cycle_window_dts(plan_day: str, b0: int, w: int) -> tuple[datetime, datetime]:
@@ -7942,11 +7950,13 @@ class EmotionCore(Star):
         # 归属"哪一晚"：与 _logical_day 保持同一口径（顺延/通宵均按真正睡醒后才切新一天）
         plan_day = self._logical_day(now)
         bed_dt, wake_dt = self._cycle_window_dts(plan_day, b0, w)
-        # 成人场景进行中：入睡时刻整体后移，起床同步后移，保证睡眠时长不变
-        bed_delay = self._adult_bedtime_delay()
-        if bed_delay > 0:
-            bed_dt = bed_dt + timedelta(minutes=bed_delay)
-            wake_dt = wake_dt + timedelta(minutes=bed_delay)
+        # 成人场景进行中/刚结束：只推迟入睡，起床点保持不变。
+        floor_ts = self._adult_bedtime_floor_ts()
+        if floor_ts > 0 and bed_dt.timestamp() < floor_ts:
+            bed_dt = datetime.fromtimestamp(floor_ts)
+            # 下限越过起床点就不算今晚睡了，交给熬夜/通宵逻辑处理
+            if bed_dt >= wake_dt:
+                bed_dt = wake_dt
         in_base_sleep = sleep_len > 0 and (bed_dt.timestamp() <= now_ts < wake_dt.timestamp())
 
         # 优先判定：通宵后正在补睡（不论白天黑夜）

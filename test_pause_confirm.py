@@ -122,30 +122,58 @@ check("开关：身体不适不受限",
 check("开关：schema 已定义", 
       '"nl_stop_enabled"' in open("/var/minis/workspace/fh_fixed/_conf_schema.json", encoding="utf-8-sig").read())
 
-# 成人场景延后入睡
-check("延后：方法存在", "_adult_bedtime_delay" in src)
+# 成人场景延后入睡（只推入睡，起床不变）
+check("延后：方法存在", "_adult_bedtime_floor_ts" in src)
 check("延后：默认关闭",
       'self._cfg("desire.adult_postpone_sleep", False)' in src)
-check("延后：默认 90 分钟",
-      'self._cfg("desire.adult_postpone_minutes", 90)' in src)
-check("延后：入睡点后移", "bed_dt + timedelta(minutes=bed_delay)" in src)
-check("延后：起床同步后移", "wake_dt + timedelta(minutes=bed_delay)" in src)
-check("延后：场景判定", "_adult_scene_active()" in src)
+check("延后：默认 10 分钟",
+      'self._cfg("desire.adult_postpone_minutes", 10)' in src)
+check("延后：记录场景结束", 'st["adult_scene_ended_ts"] = time.time()' in src)
+check("延后：只推 bed_dt", "bed_dt = datetime.fromtimestamp(floor_ts)" in src)
+check("延后：wake_dt 不动", "wake_dt = wake_dt + timedelta(minutes=bed_delay)" not in src)
 _sch = open("/var/minis/workspace/fh_fixed/_conf_schema.json", encoding="utf-8-sig").read()
 check("延后：schema 两项",
       '"adult_postpone_sleep"' in _sch and '"adult_postpone_minutes"' in _sch)
 
-# 时长不变校验
+# 时长校验：只推入睡 -> 睡眠变短
 from datetime import datetime, timedelta
-def window(b0, w, delay):
+def window(b0, w, floor_min=None):
     sl = (w - b0) % 1440
-    wake = datetime(2026,1,1) + timedelta(days=1, minutes=w)
+    wake = datetime(2026, 1, 1) + timedelta(days=1, minutes=w)
     bed = wake - timedelta(minutes=sl)
-    return bed + timedelta(minutes=delay), wake + timedelta(minutes=delay)
-b, wk = window(23*60+30, 7*60+30, 0)
-b2, wk2 = window(23*60+30, 7*60+30, 90)
-check("延后：入睡确实推迟", (b2-b) == timedelta(minutes=90), b2-b)
-check("延后：睡眠时长不变", (wk2-b2) == (wk-b), (wk2-b2, wk-b))
+    if floor_min is not None:
+        f = datetime(2026, 1, 1) + timedelta(days=1, minutes=floor_min)
+        if bed.timestamp() < f.timestamp():
+            bed = f
+    return bed, wake
+
+b, wk = window(23*60+30, 7*60+30)
+# 场景在 23:45 结束，+10 分钟 -> 23:55 才睡
+b2, wk2 = window(23*60+30, 7*60+30, floor_min=23*60+55)
+check("延后：入睡推到 23:55", b2.hour == 23 and b2.minute == 55, b2)
+check("延后：起床不变", wk2 == wk, (wk2, wk))
+check("延后：睡眠变短", (wk2-b2) < (wk-b), (wk2-b2, wk-b))
+
+# 下限早于原入睡点：真实代码是 `if bed_ts < floor_ts` 才覆盖，
+# 即床点已晚于下限时不推。这里直接复刻该判断验证。
+def apply_floor(bed, wake, floor_dt):
+    if floor_dt is not None and bed.timestamp() < floor_dt.timestamp():
+        bed = floor_dt
+        if bed >= wake:
+            bed = wake
+    return bed
+
+# 原入睡 23:30，下限 22:00（更早）-> 不推
+f_early = datetime(2026, 1, 1) + timedelta(minutes=22*60)
+check("延后：下限早于入睡点不推", apply_floor(b, wk, f_early) == b, apply_floor(b, wk, f_early))
+
+# 下限 23:55（更晚）-> 推
+f_late = datetime(2026, 1, 1) + timedelta(minutes=23*60+55)
+check("延后：下限晚于入睡点才推", apply_floor(b, wk, f_late).minute == 55)
+
+# 下限超过起床点 -> 夹到起床点，不产生负睡眠
+f_over = datetime(2026, 1, 2) + timedelta(minutes=9*60)
+check("延后：超过起床点夹住", apply_floor(b, wk, f_over) == wk)
 
 print(f"\n--- fish_heart_fixed 判定: {ok}/{total} ---")
 sys.exit(0 if ok == total else 1)
