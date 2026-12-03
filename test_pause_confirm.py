@@ -129,7 +129,7 @@ check("延后：默认关闭",
 check("延后：默认 10 分钟",
       'self._cfg("desire.adult_postpone_minutes", 10)' in src)
 check("延后：记录场景结束", 'st["adult_scene_ended_ts"] = time.time()' in src)
-check("延后：只推 bed_dt", "bed_dt = datetime.fromtimestamp(floor_ts)" in src)
+check("延后：只推 bed_dt", "bed_dt = cand" in src)
 check("延后：wake_dt 不动", "wake_dt = wake_dt + timedelta(minutes=bed_delay)" not in src)
 _sch = open("/var/minis/workspace/fh_fixed/_conf_schema.json", encoding="utf-8-sig").read()
 check("延后：schema 两项",
@@ -171,9 +171,31 @@ check("延后：下限早于入睡点不推", apply_floor(b, wk, f_early) == b, 
 f_late = datetime(2026, 1, 1) + timedelta(minutes=23*60+55)
 check("延后：下限晚于入睡点才推", apply_floor(b, wk, f_late).minute == 55)
 
-# 下限超过起床点 -> 夹到起床点，不产生负睡眠
-f_over = datetime(2026, 1, 2) + timedelta(minutes=9*60)
-check("延后：超过起床点夹住", apply_floor(b, wk, f_over) == wk)
+# 剩余睡眠不足 1 小时时保持原床点（不产生零/负睡眠）
+def apply_safe(bed, wake, floor_dt, min_hours=1.0):
+    if floor_dt is None or bed.timestamp() >= floor_dt.timestamp():
+        return bed
+    if (wake - floor_dt).total_seconds() >= min_hours * 3600:
+        return floor_dt
+    return bed
+
+b4, wk4 = window(23*60+30, 7*60+30)
+# 场景 06:50 结束（+10 = 07:00），只剩 30 分钟 -> 保持原床点
+f_tight = datetime(2026, 1, 2) + timedelta(minutes=7*60)
+check("延后：剩余不足 1h 保持原床点", apply_safe(b4, wk4, f_tight) == b4,
+      apply_safe(b4, wk4, f_tight))
+# 场景 05:00 结束（+10 = 05:10），剩 2h20 -> 正常推迟
+f_ok = datetime(2026, 1, 2) + timedelta(minutes=5*60+10)
+check("延后：剩余充足正常推迟", apply_safe(b4, wk4, f_ok) == f_ok)
+
+# 跨零点入睡：00:30 入睡 / 08:00 起床
+bc, wkc = window(0*60+30, 8*60)
+check("跨零点：入睡点在次日凌晨", bc.day == 2 and bc.hour == 0 and bc.minute == 30, bc)
+check("跨零点：睡眠时长正确", (wkc - bc).total_seconds() == 7.5*3600, wkc-bc)
+# 凌晨 00:25 结束 -> 00:35 入睡
+f_mid = datetime(2026, 1, 2) + timedelta(minutes=35)
+check("跨零点：凌晨结束可推迟",
+      apply_safe(bc, wkc, f_mid) == f_mid, apply_safe(bc, wkc, f_mid))
 
 print(f"\n--- fish_heart_fixed 判定: {ok}/{total} ---")
 sys.exit(0 if ok == total else 1)

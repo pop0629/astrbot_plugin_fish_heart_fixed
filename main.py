@@ -7953,10 +7953,14 @@ class EmotionCore(Star):
         # 成人场景进行中/刚结束：只推迟入睡，起床点保持不变。
         floor_ts = self._adult_bedtime_floor_ts()
         if floor_ts > 0 and bed_dt.timestamp() < floor_ts:
-            bed_dt = datetime.fromtimestamp(floor_ts)
-            # 下限越过起床点就不算今晚睡了，交给熬夜/通宵逻辑处理
-            if bed_dt >= wake_dt:
-                bed_dt = wake_dt
+            orig_bed_ts = bed_dt.timestamp()
+            cand = datetime.fromtimestamp(floor_ts)
+            # 推迟后至少要留 1 小时睡眠，否则视为「这一晚睡不成了」，
+            # 保持原定床点不变，让熬夜/通宵逻辑按原有节奏接管。
+            if (wake_dt - cand).total_seconds() >= 3600:
+                bed_dt = cand
+            else:
+                bed_dt = datetime.fromtimestamp(orig_bed_ts)
         in_base_sleep = sleep_len > 0 and (bed_dt.timestamp() <= now_ts < wake_dt.timestamp())
 
         # 优先判定：通宵后正在补睡（不论白天黑夜）
