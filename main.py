@@ -192,7 +192,7 @@ def _thought_summary(
 
 
 PLUGIN_NAME = "astrbot_plugin_fish_heart_fixed"
-VERSION = "0.4.14"
+VERSION = "0.4.15"
 
 # 注入钩子优先级：AstrBot 按优先级 **降序** 执行。
 # 天使之心 = 40，TTS = 0，这里用 -10 表示最后一个执行（只追加、不覆盖）。
@@ -7479,11 +7479,18 @@ class EmotionCore(Star):
         self.state["sleep_override"] = {}
 
     def _base_logical_day(self, now: datetime | None = None) -> str:
-        """按配置的 `sleep.wake` 切分的基础作息日（不含顺延/通宵暂留）。"""
+        """按配置的 `sleep.wake` 切分的基础作息日（不含顺延/通宵暂留）。
+
+        注意：这里必须读**配置默认值**，不能走 `_sleep_clock()`。
+        每日覆盖的归属判定依赖本方法，而 `_sleep_clock()` 又要反过来
+        问本方法今天是哪一晚——走覆盖会造成无限递归。
+        """
         dt = now or datetime.now()
         if self._cfg("sleep.enabled", True):
-            bedtime = self._sleep_clock("bedtime", dt)
-            wake = self._sleep_clock("wake", dt)
+            _b = parse_clock(str(self._cfg("sleep.bedtime", "23:30")))
+            _w = parse_clock(str(self._cfg("sleep.wake", "07:30")))
+            bedtime = _b
+            wake = _w
             if bedtime and wake and bedtime != wake:
                 cur = dt.hour * 60 + dt.minute
                 w = wake[0] * 60 + wake[1]

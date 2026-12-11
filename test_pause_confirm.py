@@ -260,7 +260,8 @@ check("临时：状态字段", '"sleep_override": {}' in src)
 check("临时：归属用作息日", 'cur = self._base_logical_day(now)' in src)
 check("临时：过期失效", 'if day != cur:' in src)
 check("临时：读取优先覆盖", 'ov = self._sleep_override_for(now)' in src)
-check("临时：三处已接入", src.count('self._sleep_clock(') == 6, src.count('self._sleep_clock('))
+check("临时：两处已接入", src.count('self._sleep_clock(') == 4,
+      src.count('self._sleep_clock('))
 check("临时：接口按作息日写", 'day = self._base_logical_day(now)' in src)
 check("临时：接口不写 sleep.bedtime 配置",
       'self._cfg_set_path(f"sleep.{key}", norm)' not in src)
@@ -290,6 +291,18 @@ check("跨零点：凌晨改的算当晚",
       _night == "2026-12-12")
 check("跨零点：次日晚上应失效",
       base_day(_dt(2026,12,13,23,30)) == "2026-12-13")
+
+# 递归回归：_base_logical_day 不能走 _sleep_clock
+_bl = src[src.index("def _base_logical_day"):
+          src.index("def _logical_day")]
+import re as _re
+_bl_code = _re.sub(r'""".*?"""', "", _bl, flags=_re.S)
+_bl_code = "\n".join(l.split("#")[0] for l in _bl_code.splitlines())
+check("递归：base_logical_day 不调 _sleep_clock",
+      "_sleep_clock(" not in _bl_code, _bl_code[:200])
+check("递归：base_logical_day 读配置默认值",
+      'self._cfg("sleep.bedtime"' in _bl)
+check("递归：注释说明原因", "无限递归" in _bl)
 
 print(f"\n--- fish_heart_fixed 判定: {ok}/{total} ---")
 sys.exit(0 if ok == total else 1)
