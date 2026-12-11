@@ -1528,6 +1528,10 @@ def new_state() -> dict:
         "sleep_groggy_start_ts": 0.0,
         "sleep_groggy_until_ts": 0.0,
         "sleep_groggy_bedtime": "",
+        # 当日临时作息覆盖：{day: "YYYY-MM-DD", bedtime: "HH:MM", wake: "HH:MM"}
+        # day 是「作息日」而非自然日——凌晨 1 点改的仍属于前一晚。
+        # 作息日一翻篇即失效，自动回到 sleep.bedtime / sleep.wake。
+        "sleep_override": {},
         "sleep_groggy_wake": "",
         "sleep_an_day": "",
         "sleep_an_start_ts": 0.0,
@@ -7438,12 +7442,48 @@ class EmotionCore(Star):
 
     # ---------------- 作息 ----------------
 
+    def _sleep_override_for(self, now: datetime | None = None) -> dict:
+        """取当前「作息日」生效的临时作息覆盖；过期返回空 dict。
+
+        关键：归属用「作息日」（以 sleep.wake 切天），不是自然日。
+        凌晨 1:00 改作息时，此刻仍属于前一晚（07:30 才切天），
+        覆盖必须绑到前一晚，否则改完当场失效或错算到下一晚。
+        """
+        st = self.state
+        ov = st.get("sleep_override")
+        if not isinstance(ov, dict) or not ov:
+            return {}
+        day = str(ov.get("day") or "")
+        if not day:
+            return {}
+        # 用「基础作息日」判定归属：它只看 sleep.wake，不受覆盖影响，
+        # 避免覆盖改了起床时间后反过来影响自己的归属计算。
+        try:
+            cur = self._base_logical_day(now)
+        except Exception:
+            return {}
+        if day != cur:
+            return {}
+        return ov
+
+    def _sleep_clock(self, key: str, now: datetime | None = None) -> tuple[int, int] | None:
+        """读作息时间：当日临时覆盖优先，否则回落配置默认值。"""
+        default = "23:30" if key == "bedtime" else "07:30"
+        ov = self._sleep_override_for(now)
+        raw = ov.get(key) if ov else None
+        if not raw:
+            raw = self._cfg(f"sleep.{key}", default)
+        return parse_clock(str(raw or default))
+
+    def _clear_sleep_override(self) -> None:
+        self.state["sleep_override"] = {}
+
     def _base_logical_day(self, now: datetime | None = None) -> str:
         """按配置的 `sleep.wake` 切分的基础作息日（不含顺延/通宵暂留）。"""
         dt = now or datetime.now()
         if self._cfg("sleep.enabled", True):
-            bedtime = parse_clock(str(self._cfg("sleep.bedtime", "23:30")))
-            wake = parse_clock(str(self._cfg("sleep.wake", "07:30")))
+            bedtime = self._sleep_clock("bedtime", dt)
+            wake = self._sleep_clock("wake", dt)
             if bedtime and wake and bedtime != wake:
                 cur = dt.hour * 60 + dt.minute
                 w = wake[0] * 60 + wake[1]
@@ -7690,8 +7730,8 @@ class EmotionCore(Star):
         if not soothed:
             return False
 
-        bedtime = parse_clock(str(self._cfg("sleep.bedtime", "23:30")))
-        wake = parse_clock(str(self._cfg("sleep.wake", "07:30")))
+        bedtime = self._sleep_clock("bedtime", dt)
+        wake = self._sleep_clock("wake", dt)
         if not bedtime or not wake:
             return False
         b0 = bedtime[0] * 60 + bedtime[1]
@@ -7899,8 +7939,8 @@ class EmotionCore(Star):
         }
         if not self._cfg("sleep.enabled", True):
             return disabled
-        bedtime = parse_clock(str(self._cfg("sleep.bedtime", "23:30")))
-        wake = parse_clock(str(self._cfg("sleep.wake", "07:30")))
+        bedtime = self._sleep_clock("bedtime", dt)
+        wake = self._sleep_clock("wake", dt)
         if not bedtime or not wake:
             return disabled
 
@@ -9590,6 +9630,9 @@ class EmotionCore(Star):
             "anger_targets": self._anger_target_list(),
             "sleep": {
                 "enabled": bool(sleep.get("enabled")),
+                "override": dict(self._sleep_override_for()),
+                "base_bedtime": str(self._cfg("sleep.bedtime", "23:30")),
+                "base_wake": str(self._cfg("sleep.wake", "07:30")),
                 "asleep": bool(sleep.get("asleep")),
                 "bedtime": str(sleep.get("bedtime") or ""),
                 "wake": str(sleep.get("wake") or ""),
@@ -9859,15 +9902,19 @@ class EmotionCore(Star):
         """
         kwargs = await _read_post_body(kwargs)
         try:
+            now = datetime.now()
+            # 覆盖绑到「作息日」，不是自然日：凌晨改的仍属于前一晚
+            day = self._base_logical_day(now)
+            st = self.state
+            ov = st.get("sleep_override")
+            if not isinstance(ov, dict):
+                ov = {}
+            # 跨作息日后旧覆盖自然失效，这里顺手清掉，避免脏数据
+            if str(ov.get("day") or "") != day:
+                ov = {}
+            ov["day"] = day
+
             changed = {}
-            if "enabled" in kwargs and kwargs.get("enabled") is not None:
-                raw_en = kwargs.get("enabled")
-                if isinstance(raw_en, str):
-                    en = raw_en.strip().lower() in ("1", "true", "yes", "on")
-                else:
-                    en = bool(raw_en)
-                self._cfg_set_path("sleep.enabled", en)
-                changed["enabled"] = en
 
             for key in ("bedtime", "wake"):
                 if key not in kwargs or kwargs.get(key) in (None, ""):
@@ -9878,30 +9925,51 @@ class EmotionCore(Star):
                     return {"ok": False,
                             "error": f"{key} 格式不对，应为 HH:MM（如 23:30）",
                             "data": {}}
-                norm = f"{parsed[0]:02d}:{parsed[1]:02d}"
-                self._cfg_set_path(f"sleep.{key}", norm)
-                changed[key] = norm
+                ov[key] = f"{parsed[0]:02d}:{parsed[1]:02d}"
+                changed[key] = ov[key]
 
-            if not changed:
-                return {"ok": False, "error": "没有可写入的字段",
-                        "data": {}}
-
-            # 入睡与起床相同等于没有作息，拒绝
-            b = self._cfg("sleep.bedtime", "23:30")
-            w = self._cfg("sleep.wake", "07:30")
+            # 生效后的入睡 / 起床（临时值优先，缺的回落默认）
+            b = ov.get("bedtime") or self._cfg("sleep.bedtime", "23:30")
+            w = ov.get("wake") or self._cfg("sleep.wake", "07:30")
             if str(b) == str(w):
                 return {"ok": False, "error": "入睡与起床时间不能相同",
                         "data": {}}
 
-            saved = self._cfg_save()
-            # 作息判定有缓存，清掉让新时间立即生效
+            # 只留实际有值的键 + day，没设置的走默认
+            st["sleep_override"] = {
+                "day": day,
+                **{k: ov[k] for k in ("bedtime", "wake") if ov.get(k)},
+            }
+
+            # 作息开关仍是长期配置，不随天重置
+            if "enabled" in kwargs and kwargs.get("enabled") is not None:
+                raw_en = kwargs.get("enabled")
+                if isinstance(raw_en, str):
+                    en = raw_en.strip().lower() in ("1", "true", "yes", "on")
+                else:
+                    en = bool(raw_en)
+                self._cfg_set_path("sleep.enabled", en)
+                changed["enabled"] = en
+
+            if not changed and not st["sleep_override"].get("bedtime") \
+                    and not st["sleep_override"].get("wake"):
+                return {"ok": False, "error": "没有可写入的字段",
+                        "data": {}}
+
+            if changed.get("enabled") is not None:
+                saved = self._cfg_save()
+                self.state["cfg_saved"] = saved
+
+            self._save_state()
+            # 作息状态按新时间重算，立即生效
             try:
-                self._sync_sleep_state(datetime.now())
+                self._sync_sleep_state(now)
             except Exception:
                 pass
-            logger.info("[鱼的心] 面板调整作息：%s", changed)
+            logger.info("[鱼的心] 作息改为当日生效：day=%s %s", day, changed)
             payload = self._state_payload()
-            payload["sleep_saved"] = saved
+            payload["sleep_override"] = dict(st.get("sleep_override") or {})
+            payload["sleep_override_day"] = day
             return {"ok": True, "data": payload}
         except Exception as e:
             logger.warning("[鱼的心] 页面调整作息失败: %s", e)

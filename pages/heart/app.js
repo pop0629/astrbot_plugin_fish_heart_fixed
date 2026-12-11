@@ -1036,16 +1036,25 @@
     if (document.activeElement !== wake) wake.value = sl.wake || "";
     if (en && document.activeElement !== en) en.checked = sl.enabled !== false;
 
+    const ov = sl.override || {};
+    const hasOv = !!(ov.bedtime || ov.wake);
     if (hint) {
       hint.textContent = sl.enabled === false
         ? "已关闭"
-        : (sl.asleep ? "睡着中" : "醒着");
+        : (hasOv ? "今日临时作息" : (sl.asleep ? "睡着中" : "醒着"));
     }
     if (status) {
       const bits = [];
       if (sl.enabled === false) bits.push("作息已关闭，不会自动入睡");
       else {
-        bits.push(`平时 ${sl.bedtime || "?"} 睡，${sl.wake || "?"} 起`);
+        if (hasOv) {
+          const parts = [];
+          if (ov.bedtime) parts.push(`${ov.bedtime} 睡`);
+          if (ov.wake) parts.push(`${ov.wake} 起`);
+          bits.push(`今日临时：${parts.join("，")}（明天恢复 ${sl.base_bedtime || "?"} / ${sl.base_wake || "?"}）`);
+        } else {
+          bits.push(`平时 ${sl.bedtime || "?"} 睡，${sl.wake || "?"} 起`);
+        }
         if (sl.stay_up) bits.push(`今晚熬夜 ${sl.stay_up_minutes || 0} 分钟`);
         if (sl.all_nighter) bits.push("通宵");
         if (sl.catch_up_nap) bits.push("补睡中");
@@ -1086,7 +1095,7 @@
       const data = (res && res.data) || {};
       renderSleep(data);
       hint.textContent = "已保存";
-      toast(`作息已更新：${body.bedtime || "不变"} 睡 / ${body.wake || "不变"} 起`);
+      toast(`已设为今日临时作息，明天自动恢复默认`);
     } catch (e) {
       hint.textContent = "";
       toast("保存失败：" + (e && e.message ? e.message : e));

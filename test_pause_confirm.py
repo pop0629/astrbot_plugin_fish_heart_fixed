@@ -255,5 +255,41 @@ check("作息：前端调用", 'VIEW.apiPost(API_SLEEP, body)' in _sjs)
 check("作息：渲染接入主流程", 'guard("作息", () => renderSleep(d))' in _sjs)
 check("作息：pages 已同步", 'id="sleepCard"' in _phtml)
 
+# 作息仅当日生效 / 跨零点归属
+check("临时：状态字段", '"sleep_override": {}' in src)
+check("临时：归属用作息日", 'cur = self._base_logical_day(now)' in src)
+check("临时：过期失效", 'if day != cur:' in src)
+check("临时：读取优先覆盖", 'ov = self._sleep_override_for(now)' in src)
+check("临时：三处已接入", src.count('self._sleep_clock(') == 6, src.count('self._sleep_clock('))
+check("临时：接口按作息日写", 'day = self._base_logical_day(now)' in src)
+check("临时：接口不写 sleep.bedtime 配置",
+      'self._cfg_set_path(f"sleep.{key}", norm)' not in src)
+check("临时：开关仍为长期配置", 'self._cfg_set_path("sleep.enabled", en)' in src)
+check("临时：payload 暴露覆盖", '"override": dict(self._sleep_override_for())' in src)
+
+# 归属逻辑：wake=07:30 切天，凌晨 1:00 属于前一晚
+from datetime import datetime as _dt
+def base_day(d, wake_h=7, wake_m=30):
+    cur = d.hour*60 + d.minute
+    w = wake_h*60 + wake_m
+    if cur < w:
+        return (d - timedelta(days=1)).strftime("%Y-%m-%d")
+    return d.strftime("%Y-%m-%d")
+
+check("跨零点：23:30 属于当日",
+      base_day(_dt(2026,12,12,23,30)) == "2026-12-12")
+check("跨零点：凌晨1:00 属于前一晚",
+      base_day(_dt(2026,12,13,1,0)) == "2026-12-12")
+check("跨零点：07:29 仍属前一晚",
+      base_day(_dt(2026,12,13,7,29)) == "2026-12-12")
+check("跨零点：07:30 切到新一天",
+      base_day(_dt(2026,12,13,7,30)) == "2026-12-13")
+# 凌晨设置 -> 写进前一晚 -> 次日晚间失效
+_night = base_day(_dt(2026,12,13,1,0))
+check("跨零点：凌晨改的算当晚",
+      _night == "2026-12-12")
+check("跨零点：次日晚上应失效",
+      base_day(_dt(2026,12,13,23,30)) == "2026-12-13")
+
 print(f"\n--- fish_heart_fixed 判定: {ok}/{total} ---")
 sys.exit(0 if ok == total else 1)
