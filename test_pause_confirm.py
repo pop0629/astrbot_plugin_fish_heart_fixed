@@ -216,5 +216,18 @@ check("欲：前端调接口", 'VIEW.apiPost(API_DESIRE, { value: val })' in _js
 check("欲：前端范围校验", 'val < 0 || val > 100' in _js)
 check("欲：未解锁也显示卡片", 'card.hidden = false' in _js)
 
+# POST body 读取（AstrBot 只传 path_params，请求体需自取）
+check("body：读取函数存在", "async def _read_post_body" in src)
+check("body：优先 quart", "from quart import request as _qreq" in src)
+check("body：starlette 兜底", "astrbot.dashboard.asgi_runtime import _request_var" in src)
+check("body：set_desire 已接入",
+      'kwargs = await _read_post_body(kwargs)' in
+      src[src.index("async def _web_set_desire"):
+          src.index("async def _web_set_desire")+400])
+check("body：guarantee 已接入",
+      'kwargs = await _read_post_body(kwargs)' in
+      src[src.index("async def _web_guarantee"):
+          src.index("async def _web_guarantee")+400])
+
 print(f"\n--- fish_heart_fixed 判定: {ok}/{total} ---")
 sys.exit(0 if ok == total else 1)

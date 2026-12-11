@@ -1320,6 +1320,39 @@ STATE_VERSION = 4
 # 二、纯函数工具
 # --------------------------------------------------------------------------- #
 
+async def _read_post_body(kwargs: dict) -> dict:
+    """读取 POST body。
+
+    AstrBot 的 `_call_view(view_func, path_params)` 只把 URL 占位符作为
+    kwargs 传入，请求体不会自动进入函数参数，需要从请求上下文里自己取。
+    """
+    merged = dict(kwargs or {})
+    if merged:
+        return merged
+
+    # 1) quart 兼容上下文（asgi_runtime 会构造 quart test request）
+    try:
+        from quart import request as _qreq
+        data = await _qreq.get_json(silent=True)
+        if isinstance(data, dict):
+            return data
+    except Exception:
+        pass
+
+    # 2) 兜底：starlette 请求对象
+    try:
+        from astrbot.dashboard.asgi_runtime import _request_var
+        req = _request_var.get()
+        if req is not None:
+            data = await req.json()
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+
+    return {}
+
+
 def clamp(v: float, lo: float = 0.0, hi: float = 100.0) -> float:
     return max(lo, min(hi, v))
 
@@ -9764,6 +9797,7 @@ class EmotionCore(Star):
 
     async def _web_guarantee(self, **kwargs) -> dict:
         """面板开关：睡前兜底（同步更新 proactive.schedule_mode）。不带参数就是取反。"""
+        kwargs = await _read_post_body(kwargs)
         try:
             cur = self._proactive_schedule_mode() == "daily_guarantee"
             want = kwargs.get("enabled")
@@ -9786,6 +9820,7 @@ class EmotionCore(Star):
         只写 desire 本身，并走一遍峰值结算与涨落日志；
         不碰依恋/亲密/压力/同意状态，也不主动开启成人层。
         """
+        kwargs = await _read_post_body(kwargs)
         try:
             raw = kwargs.get("value")
             if raw is None:
