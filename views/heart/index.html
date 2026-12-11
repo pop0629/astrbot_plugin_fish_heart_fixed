@@ -106,6 +106,26 @@
     <p class="empty" id="injectEmpty">还没有会话报到过 —— 去私聊跟她说一句话，她注入心境后这里就会记下是哪个会话、什么时候。</p>
   </section>
 
+  <section class="card card-sleep" id="sleepCard">
+    <div class="card-head"><h2>作息</h2><span class="hint" id="sleepHint">—</span></div>
+    <div class="sleep-body">
+      <div class="sleep-row">
+        <label for="sleepBed">入睡</label>
+        <input type="time" id="sleepBed" step="60">
+        <label for="sleepWake">起床</label>
+        <input type="time" id="sleepWake" step="60">
+        <button type="button" id="sleepApply">应用</button>
+        <span class="sleep-setter-hint" id="sleepSetterHint"></span>
+      </div>
+      <div class="sleep-row">
+        <label class="sleep-toggle">
+          <input type="checkbox" id="sleepEnabled"> 启用作息
+        </label>
+        <span class="sleep-status" id="sleepStatus"></span>
+      </div>
+    </div>
+  </section>
+
   <section class="card card-desire" id="desireCard" hidden>
     <div class="card-head"><h2>隐藏的欲</h2><span class="hint" id="desireHint">关系满格后解锁</span></div>
     <div class="desire-body">

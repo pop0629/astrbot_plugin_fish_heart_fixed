@@ -1059,3 +1059,52 @@ body::before {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 }
+.card-sleep .sleep-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sleep-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--muted);
+}
+.sleep-row input[type="time"] {
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line, rgba(255,255,255,0.14));
+  background: rgba(255,255,255,0.06);
+  color: inherit;
+  font: inherit;
+}
+.sleep-row button {
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line, rgba(255,255,255,0.14));
+  background: rgba(255,255,255,0.08);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sleep-row button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.sleep-setter-hint {
+  font-size: 11px;
+  opacity: 0.75;
+}
+.sleep-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.sleep-status {
+  font-size: 12px;
+  opacity: 0.8;
+}
+

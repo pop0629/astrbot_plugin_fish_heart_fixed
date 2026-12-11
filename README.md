@@ -431,6 +431,8 @@ python3 data/plugins/astrbot_plugin_fish_heart_fixed/migrate_data.py
 | `enabled` | `true` | 启用作息 |
 | `bedtime` | `23:30` | 入睡时间（HH:MM，本地时间） |
 | `wake` | `07:30` | 起床时间 |
+| `bedtime` / `wake` | `23:30` / `07:30` | 入睡与起床时间，HH:MM，可跨零点。也可在 Web 面板「作息」卡片直接改 |
+| `enabled` | `true` | 作息总开关，面板上可勾选 |
 | `woken_delay_enabled` | `false` | 吵醒后延迟入睡：睡着时被消息吵醒需要重新躺回去睡着，入睡点顺延、起床点不变；默认关闭 |
 | `woken_delay_minutes` | `20` | 被吵醒后多少分钟才重新入睡；推迟后若剩余睡眠不足 1 小时则不推迟 |
 | `stay_up_chance` | `0.2` | 每天熬夜的概率；中了则在入睡到起床之间随机入睡（≥4h 普通熬夜 / 2–4h 顺延起床 / <2h 通宵欠觉与补睡）；填 `0` 严格按点睡 |

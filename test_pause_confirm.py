@@ -229,5 +229,31 @@ check("body：guarantee 已接入",
       src[src.index("async def _web_guarantee"):
           src.index("async def _web_guarantee")+400])
 
+# 面板调整作息
+check("作息：接口存在", "async def _web_set_sleep" in src)
+check("作息：路由已注册", '("sleep", self._web_set_sleep' in src)
+check("作息：读 body", 'kwargs = await _read_post_body(kwargs)' in
+      src[src.index("async def _web_set_sleep"):
+          src.index("async def _web_set_sleep")+400])
+check("作息：校验时间格式", "parse_clock(raw_t)" in src)
+check("作息：拒绝相同时间", '入睡与起床时间不能相同' in src)
+check("作息：写 bedtime", 'f"sleep.{key}"' in src)
+check("作息：写开关", 'self._cfg_set_path("sleep.enabled", en)' in src)
+check("作息：保存配置", 'saved = self._cfg_save()' in src)
+check("作息：不碰欲", "_desire" not in
+      src[src.index("async def _web_set_sleep"):
+          src.index("async def _web_set_sleep")+2500])
+_shtml = open("/var/minis/workspace/fh_fixed/views/heart/index.html", encoding="utf-8").read()
+_sjs = open("/var/minis/workspace/fh_fixed/views/heart/app.js", encoding="utf-8").read()
+_phtml = open("/var/minis/workspace/fh_fixed/pages/heart/index.html", encoding="utf-8").read()
+check("作息：页面有卡片", 'id="sleepCard"' in _shtml)
+check("作息：入睡输入框", 'id="sleepBed"' in _shtml)
+check("作息：起床输入框", 'id="sleepWake"' in _shtml)
+check("作息：开关勾选框", 'id="sleepEnabled"' in _shtml)
+check("作息：前端常量", 'const API_SLEEP = "sleep"' in _sjs)
+check("作息：前端调用", 'VIEW.apiPost(API_SLEEP, body)' in _sjs)
+check("作息：渲染接入主流程", 'guard("作息", () => renderSleep(d))' in _sjs)
+check("作息：pages 已同步", 'id="sleepCard"' in _phtml)
+
 print(f"\n--- fish_heart_fixed 判定: {ok}/{total} ---")
 sys.exit(0 if ok == total else 1)

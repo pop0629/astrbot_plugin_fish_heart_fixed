@@ -8745,6 +8745,7 @@ class EmotionCore(Star):
             ("tick", self._web_tick, ["POST"], "鱼的心：手动跳一次心跳"),
             ("guarantee", self._web_guarantee, ["POST"], "鱼的心：开关睡前兜底"),
             ("desire", self._web_set_desire, ["POST"], "鱼的心：手动设定欲值"),
+            ("sleep", self._web_set_sleep, ["POST"], "鱼的心：调整作息时间"),
         ]
         routes = [
             (
@@ -9848,6 +9849,62 @@ class EmotionCore(Star):
             return {"ok": True, "data": self._state_payload()}
         except Exception as e:
             logger.warning("[鱼的心] 页面设定欲失败: %s", e)
+            return {"ok": False, "error": str(e), "data": {}}
+
+    async def _web_set_sleep(self, **kwargs) -> dict:
+        """面板调整作息时间与开关。
+
+        只写配置项 sleep.bedtime / sleep.wake / sleep.enabled，
+        不碰情绪、欲、同意状态。改完清空作息缓存，下一轮按新时间判定。
+        """
+        kwargs = await _read_post_body(kwargs)
+        try:
+            changed = {}
+            if "enabled" in kwargs and kwargs.get("enabled") is not None:
+                raw_en = kwargs.get("enabled")
+                if isinstance(raw_en, str):
+                    en = raw_en.strip().lower() in ("1", "true", "yes", "on")
+                else:
+                    en = bool(raw_en)
+                self._cfg_set_path("sleep.enabled", en)
+                changed["enabled"] = en
+
+            for key in ("bedtime", "wake"):
+                if key not in kwargs or kwargs.get(key) in (None, ""):
+                    continue
+                raw_t = str(kwargs.get(key)).strip()
+                parsed = parse_clock(raw_t)
+                if not parsed:
+                    return {"ok": False,
+                            "error": f"{key} 格式不对，应为 HH:MM（如 23:30）",
+                            "data": {}}
+                norm = f"{parsed[0]:02d}:{parsed[1]:02d}"
+                self._cfg_set_path(f"sleep.{key}", norm)
+                changed[key] = norm
+
+            if not changed:
+                return {"ok": False, "error": "没有可写入的字段",
+                        "data": {}}
+
+            # 入睡与起床相同等于没有作息，拒绝
+            b = self._cfg("sleep.bedtime", "23:30")
+            w = self._cfg("sleep.wake", "07:30")
+            if str(b) == str(w):
+                return {"ok": False, "error": "入睡与起床时间不能相同",
+                        "data": {}}
+
+            saved = self._cfg_save()
+            # 作息判定有缓存，清掉让新时间立即生效
+            try:
+                self._sync_sleep_state(datetime.now())
+            except Exception:
+                pass
+            logger.info("[鱼的心] 面板调整作息：%s", changed)
+            payload = self._state_payload()
+            payload["sleep_saved"] = saved
+            return {"ok": True, "data": payload}
+        except Exception as e:
+            logger.warning("[鱼的心] 页面调整作息失败: %s", e)
             return {"ok": False, "error": str(e), "data": {}}
 
     # ---------------- 命令 ----------------

@@ -12,6 +12,7 @@
   const API_STATE = "state";
   const API_TICK = "tick";
   const API_DESIRE = "desire";
+  const API_SLEEP = "sleep";
 
   /* AstrBot 把桥接脚本注入在 </body> 之前，也就是本文件之后才执行，
      所以这里要等它出现，不能一上来就断定"没有桥接"。 */
@@ -943,6 +944,7 @@
     guard("图例", () => renderRadarLegend(d));
     guard("此刻", () => renderVitals(d));
     guard("隐藏的欲", () => renderDesire(d));
+    guard("作息", () => renderSleep(d));
     guard("念头", () => {
       renderThoughts(d.thoughts || [], d.recent_rewards || [],
         d.settle_cooldown_left, d.last_let_go);
@@ -1018,6 +1020,79 @@
       el.classList.remove("show");
       setTimeout(() => { el.hidden = true; }, 320);
     }, 2200);
+  }
+
+  function renderSleep(d) {
+    const sl = (d && d.sleep) || {};
+    const bed = $("sleepBed");
+    const wake = $("sleepWake");
+    const en = $("sleepEnabled");
+    const hint = $("sleepHint");
+    const status = $("sleepStatus");
+    if (!bed || !wake) return;
+
+    // 只在用户没在编辑时回填，避免轮询覆盖输入
+    if (document.activeElement !== bed) bed.value = sl.bedtime || "";
+    if (document.activeElement !== wake) wake.value = sl.wake || "";
+    if (en && document.activeElement !== en) en.checked = sl.enabled !== false;
+
+    if (hint) {
+      hint.textContent = sl.enabled === false
+        ? "已关闭"
+        : (sl.asleep ? "睡着中" : "醒着");
+    }
+    if (status) {
+      const bits = [];
+      if (sl.enabled === false) bits.push("作息已关闭，不会自动入睡");
+      else {
+        bits.push(`平时 ${sl.bedtime || "?"} 睡，${sl.wake || "?"} 起`);
+        if (sl.stay_up) bits.push(`今晚熬夜 ${sl.stay_up_minutes || 0} 分钟`);
+        if (sl.all_nighter) bits.push("通宵");
+        if (sl.catch_up_nap) bits.push("补睡中");
+        if (sl.groggy) bits.push("没睡饱");
+      }
+      status.textContent = bits.join(" · ");
+    }
+  }
+
+  async function applySleep() {
+    const bed = $("sleepBed");
+    const wake = $("sleepWake");
+    const en = $("sleepEnabled");
+    const btn = $("sleepApply");
+    const hint = $("sleepSetterHint");
+    const body = {};
+
+    if (bed && bed.value) body.bedtime = bed.value;
+    if (wake && wake.value) body.wake = wake.value;
+    if (en) body.enabled = en.checked ? "1" : "0";
+
+    if (!body.bedtime && !body.wake && en === null) {
+      hint.textContent = "先填个时间";
+      return;
+    }
+    if (body.bedtime && body.wake && body.bedtime === body.wake) {
+      hint.textContent = "入睡和起床不能相同";
+      return;
+    }
+
+    btn.disabled = true;
+    hint.textContent = "保存中…";
+    try {
+      if (!VIEW) VIEW = await waitForBridge();
+      if (!VIEW || typeof VIEW.apiPost !== "function") throw new Error("当前环境不支持调用");
+      const res = await VIEW.apiPost(API_SLEEP, body);
+      if (res && res.ok === false) throw new Error(res.error || "保存失败");
+      const data = (res && res.data) || {};
+      renderSleep(data);
+      hint.textContent = "已保存";
+      toast(`作息已更新：${body.bedtime || "不变"} 睡 / ${body.wake || "不变"} 起`);
+    } catch (e) {
+      hint.textContent = "";
+      toast("保存失败：" + (e && e.message ? e.message : e));
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   async function applyDesire() {
@@ -1110,6 +1185,8 @@
   $("btnTick").addEventListener("click", tick);
   const desireApply = $("desireApply");
   if (desireApply) desireApply.addEventListener("click", applyDesire);
+  const sleepApply = $("sleepApply");
+  if (sleepApply) sleepApply.addEventListener("click", applySleep);
   const desireInput = $("desireInput");
   if (desireInput) {
     desireInput.addEventListener("keydown", (e) => {
