@@ -192,7 +192,7 @@ def _thought_summary(
 
 
 PLUGIN_NAME = "astrbot_plugin_fish_heart_fixed"
-VERSION = "0.4.15"
+VERSION = "0.4.16"
 
 # 注入钩子优先级：AstrBot 按优先级 **降序** 执行。
 # 天使之心 = 40，TTS = 0，这里用 -10 表示最后一个执行（只追加、不覆盖）。
@@ -7946,8 +7946,8 @@ class EmotionCore(Star):
         }
         if not self._cfg("sleep.enabled", True):
             return disabled
-        bedtime = self._sleep_clock("bedtime", dt)
-        wake = self._sleep_clock("wake", dt)
+        bedtime = self._sleep_clock("bedtime", now)
+        wake = self._sleep_clock("wake", now)
         if not bedtime or not wake:
             return disabled
 
