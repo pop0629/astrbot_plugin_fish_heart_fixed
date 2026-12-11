@@ -541,7 +541,7 @@
       $("desireStage").textContent = "—";
       $("desireFill").style.width = "0%";
       $("desireStatus").textContent = "";
-      $("desireHint").textContent = "未解锁 · 可手动设定";
+      $("desireHint").textContent = "未解锁 · 可手动设定 · UI b13";
       $("desireLog").replaceChildren();
       return;
     }
@@ -562,7 +562,7 @@
     if (d.desire_bond_full === false) status.push("关系未满，正在退潮");
     if (d.desire_satiated) status.push("饱和中 · 收益减半");
     $("desireStatus").textContent = status.join(" · ");
-    $("desireHint").textContent = "已解锁";
+    $("desireHint").textContent = "已解锁 · UI b13";
 
     const ul = $("desireLog");
     ul.replaceChildren();
