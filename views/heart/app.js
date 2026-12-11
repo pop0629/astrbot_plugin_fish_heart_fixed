@@ -11,6 +11,7 @@
      所以这里只能写 "state" / "tick"，不能写完整路径。 */
   const API_STATE = "state";
   const API_TICK = "tick";
+  const API_DESIRE = "desire";
 
   /* AstrBot 把桥接脚本注入在 </body> 之前，也就是本文件之后才执行，
      所以这里要等它出现，不能一上来就断定"没有桥接"。 */
@@ -532,8 +533,18 @@
   function renderDesire(d) {
     const card = $("desireCard");
     const on = !!d.desire_awakened && Number.isFinite(Number(d.desire));
-    card.hidden = !on;
-    if (!on) return;
+    // 卡片常驻：未解锁时只隐藏数值区和涨落，保留「手动设定」入口
+    card.hidden = false;
+    card.classList.toggle("locked", !on);
+    if (!on) {
+      $("desireValue").textContent = "0";
+      $("desireStage").textContent = "—";
+      $("desireFill").style.width = "0%";
+      $("desireStatus").textContent = "";
+      $("desireHint").textContent = "未解锁 · 可手动设定";
+      $("desireLog").replaceChildren();
+      return;
+    }
 
     const value = clamp100(d.desire);
     $("desireValue").textContent = normInt(value, 100);
@@ -1009,6 +1020,42 @@
     }, 2200);
   }
 
+  async function applyDesire() {
+    const input = $("desireInput");
+    const btn = $("desireApply");
+    const hint = $("desireSetterHint");
+    const raw = String(input.value || "").trim();
+    if (!raw) {
+      hint.textContent = "先填个 0–100 的数";
+      return;
+    }
+    const val = Number(raw);
+    if (!Number.isFinite(val) || val < 0 || val > 100) {
+      hint.textContent = "只能是 0–100";
+      return;
+    }
+    btn.disabled = true;
+    hint.textContent = "写入中…";
+    try {
+      if (!VIEW) VIEW = await waitForBridge();
+      if (!VIEW || typeof VIEW.apiPost !== "function") throw new Error("当前环境不支持调用");
+      const res = await VIEW.apiPost(API_DESIRE, { value: val });
+      if (res && res.ok === false) throw new Error(res.error || "设定失败");
+      const data = (res && res.data) || {};
+      if (data.desire !== undefined) {
+        renderDesire(data);
+      }
+      hint.textContent = `已设为 ${Math.round(val)}`;
+      input.value = "";
+      toast(`欲已设为 ${Math.round(val)}`);
+    } catch (e) {
+      hint.textContent = "";
+      toast("设定失败：" + (e && e.message ? e.message : e));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   async function tick() {
     const btn = $("btnTick");
     btn.disabled = true;
@@ -1061,6 +1108,14 @@
   $("btnRefresh").addEventListener("click", load);
   $("btnRetry").addEventListener("click", load);
   $("btnTick").addEventListener("click", tick);
+  const desireApply = $("desireApply");
+  if (desireApply) desireApply.addEventListener("click", applyDesire);
+  const desireInput = $("desireInput");
+  if (desireInput) {
+    desireInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); applyDesire(); }
+    });
+  }
 
   let themed = false;
   function syncTheme(view) {
