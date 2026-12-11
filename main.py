@@ -8711,6 +8711,7 @@ class EmotionCore(Star):
             ("state", self._web_state, ["GET"], "鱼的心：状态快照"),
             ("tick", self._web_tick, ["POST"], "鱼的心：手动跳一次心跳"),
             ("guarantee", self._web_guarantee, ["POST"], "鱼的心：开关睡前兜底"),
+            ("desire", self._web_set_desire, ["POST"], "鱼的心：手动设定欲值"),
         ]
         routes = [
             (
@@ -9777,6 +9778,41 @@ class EmotionCore(Star):
             return {"ok": True, "data": payload, "enabled": new, "saved": saved}
         except Exception as e:
             logger.warning("[鱼的心] 页面切换睡前兜底失败: %s", e)
+            return {"ok": False, "error": str(e), "data": {}}
+
+    async def _web_set_desire(self, **kwargs) -> dict:
+        """面板手动设置「隐藏的欲」数值。
+
+        只写 desire 本身，并走一遍峰值结算与涨落日志；
+        不碰依恋/亲密/压力/同意状态，也不主动开启成人层。
+        """
+        try:
+            raw = kwargs.get("value")
+            if raw is None:
+                return {"ok": False, "error": "缺少 value", "data": {}}
+            try:
+                val = float(raw)
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "value 必须是数字", "data": {}}
+            val = clamp(val)
+
+            st = self.state
+            old = float(st.get("desire", 0.0) or 0.0)
+            st["desire"] = val
+            # 手动设定视为「已唤醒」，避免面板上调了数值却不显示
+            if val > 0 and not st.get("desire_awakened"):
+                st["desire_awakened"] = True
+                st["desire_ever_awakened"] = True
+                st["desire_unlock_since"] = time.time()
+            self._mark_desire_peak(old, val)
+            self._note_desire(val - old, "手动设定")
+            # 状态签名清空，下一轮立即重注心境
+            st["last_desire_sig"] = ""
+            self._save_state()
+            logger.info("[鱼的心] 手动设定欲：%.1f -> %.1f", old, val)
+            return {"ok": True, "data": self._state_payload()}
+        except Exception as e:
+            logger.warning("[鱼的心] 页面设定欲失败: %s", e)
             return {"ok": False, "error": str(e), "data": {}}
 
     # ---------------- 命令 ----------------

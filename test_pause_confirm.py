@@ -194,5 +194,27 @@ t4 = datetime(2026,1,1,22,0)
 check("吵醒：早于入睡点不推",
       woke_apply(base_b, base_w, t4.timestamp()) == base_b)
 
+# 手动设定欲值
+check("欲：接口存在", "_web_set_desire" in src)
+check("欲：路由已注册", '("desire", self._web_set_desire' in src)
+check("欲：读取 value 参数", 'kwargs.get("value")' in src)
+check("欲：越界钳制", 'val = clamp(val)' in src)
+check("欲：写入后走峰值结算", 'self._mark_desire_peak(old, val)' in src)
+check("欲：记录涨落", 'self._note_desire(val - old, "手动设定")' in src)
+check("欲：清空注入签名", 'st["last_desire_sig"] = ""' in src)
+check("欲：立即保存", 'self._save_state()' in src)
+check("欲：返回状态载荷", 'return {"ok": True, "data": self._state_payload()}' in src)
+check("欲：不碰同意状态",
+      "_adult_consent" not in src[src.index("async def _web_set_desire"):
+                                 src.index("async def _web_set_desire")+2000])
+_html = open("/var/minis/workspace/fh_fixed/pages/heart/index.html", encoding="utf-8").read()
+_js = open("/var/minis/workspace/fh_fixed/pages/heart/app.js", encoding="utf-8").read()
+check("欲：页面有输入框", 'id="desireInput"' in _html)
+check("欲：页面有应用按钮", 'id="desireApply"' in _html)
+check("欲：前端接口常量", 'const API_DESIRE = "desire"' in _js)
+check("欲：前端调接口", 'VIEW.apiPost(API_DESIRE, { value: val })' in _js)
+check("欲：前端范围校验", 'val < 0 || val > 100' in _js)
+check("欲：未解锁也显示卡片", 'card.hidden = false' in _js)
+
 print(f"\n--- fish_heart_fixed 判定: {ok}/{total} ---")
 sys.exit(0 if ok == total else 1)
