@@ -192,7 +192,7 @@ def _thought_summary(
 
 
 PLUGIN_NAME = "astrbot_plugin_fish_heart_fixed"
-VERSION = "0.4.16"
+VERSION = "0.4.17"
 
 # 注入钩子优先级：AstrBot 按优先级 **降序** 执行。
 # 天使之心 = 40，TTS = 0，这里用 -10 表示最后一个执行（只追加、不覆盖）。
@@ -7456,10 +7456,15 @@ class EmotionCore(Star):
         day = str(ov.get("day") or "")
         if not day:
             return {}
-        # 用「基础作息日」判定归属：它只看 sleep.wake，不受覆盖影响，
-        # 避免覆盖改了起床时间后反过来影响自己的归属计算。
+        # 用写入时记录的基准 wake 判定归属。
+        #
+        # 为什么不能用当前配置的 sleep.wake：用户可能在同一操作里把 wake
+        # 从 07:30 改成 10:00，此时 08:00 的 base_logical_day 会从「今天」
+        # 退回「昨天」，覆盖当场作废——面板显示已保存，实际整天都不生效。
+        # 所以写入时把当时的 wake 记进 base_wake，读取时以它为准。
+        base_wake = ov.get("base_wake")
         try:
-            cur = self._base_logical_day(now)
+            cur = self._base_logical_day(now, wake_override=base_wake)
         except Exception:
             return {}
         if day != cur:
@@ -7478,7 +7483,9 @@ class EmotionCore(Star):
     def _clear_sleep_override(self) -> None:
         self.state["sleep_override"] = {}
 
-    def _base_logical_day(self, now: datetime | None = None) -> str:
+    def _base_logical_day(
+        self, now: datetime | None = None, wake_override: str | None = None
+    ) -> str:
         """按配置的 `sleep.wake` 切分的基础作息日（不含顺延/通宵暂留）。
 
         注意：这里必须读**配置默认值**，不能走 `_sleep_clock()`。
@@ -7488,7 +7495,9 @@ class EmotionCore(Star):
         dt = now or datetime.now()
         if self._cfg("sleep.enabled", True):
             _b = parse_clock(str(self._cfg("sleep.bedtime", "23:30")))
-            _w = parse_clock(str(self._cfg("sleep.wake", "07:30")))
+            _w = parse_clock(
+                str(wake_override or self._cfg("sleep.wake", "07:30"))
+            )
             bedtime = _b
             wake = _w
             if bedtime and wake and bedtime != wake:
@@ -9910,8 +9919,11 @@ class EmotionCore(Star):
         kwargs = await _read_post_body(kwargs)
         try:
             now = datetime.now()
-            # 覆盖绑到「作息日」，不是自然日：凌晨改的仍属于前一晚
-            day = self._base_logical_day(now)
+            # 覆盖绑到「作息日」，不是自然日：凌晨改的仍属于前一晚。
+            # 同时记下此刻的基准 wake——用户可能在同一请求里改 wake，
+            # 而归属判定必须用改之前的那个值，否则会当场失效。
+            base_wake_now = str(self._cfg("sleep.wake", "07:30"))
+            day = self._base_logical_day(now, wake_override=base_wake_now)
             st = self.state
             ov = st.get("sleep_override")
             if not isinstance(ov, dict):
@@ -9942,9 +9954,10 @@ class EmotionCore(Star):
                 return {"ok": False, "error": "入睡与起床时间不能相同",
                         "data": {}}
 
-            # 只留实际有值的键 + day，没设置的走默认
+            # 只留实际有值的键 + day + 基准 wake，没设置的走默认
             st["sleep_override"] = {
                 "day": day,
+                "base_wake": base_wake_now,
                 **{k: ov[k] for k in ("bedtime", "wake") if ov.get(k)},
             }
 
