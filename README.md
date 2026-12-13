@@ -642,3 +642,35 @@ data/plugin_data/astrbot_plugin_fish_heart_fixed/state.json
 MIT License。见 [LICENSE](LICENSE)。
 
 本项目早期版本衍生自 `astrbot_plugin_emotion_core`（MIT），已在 LICENSE 中保留原版权声明。
+
+## 发版流程
+
+每次改代码发版，四步一起做，**不要只改版本号**：
+
+1. `main.py` 的 `VERSION` 改成新版本
+2. `metadata.yaml` 的 `version` 改成同一版本
+3. `CHANGELOG.md` 补正文小节（`## x.y.z` + 简介 + 修复/新增/兼容）
+4. `CHANGELOG.md` 的「版本速览」表首行加一行
+
+然后跑：
+
+```bash
+python3 check_release.py
+```
+
+它会检查四件事：两处版本号是否一致、CHANGELOG 有无对应小节、
+速览表有无对应行、小节与速览表是否一一对应。**不通过就别提交。**
+
+提交信息格式：
+
+```
+fix: 一句话症状 v0.4.xx
+
+症状：
+根因：
+修复：
+实测：
+```
+
+CHANGELOG 写给人看（结论、影响面），提交信息写排查过程（根因、实测数据），
+两者互补，不重复。

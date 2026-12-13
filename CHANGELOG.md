@@ -6,6 +6,14 @@
 
 | 版本 | 简介 |
 |---|---|
+| 0.4.20 | 修复通宵窗口尚未到时也显示「今晚通宵」 |
+| 0.4.19 | 修复改作息后通宵窗口不重算，面板一直显示过期的「今晚通宵」 |
+| 0.4.18 | 修复 `_logical_day` 未跟随作息覆盖，改起床时间后睡眠窗口错位 |
+| 0.4.17 | 修复同时修改起床时间时作息覆盖当场失效 |
+| 0.4.16 | 修复 `_sleep_info` 引用未定义的 `dt`，面板整页读不到状态 |
+| 0.4.15 | 修复作息覆盖与 `_base_logical_day` 的无限递归 |
+| 0.4.14 | 版本号同步，新增 `test_web_api.py` 真实执行测试 |
+| 0.4.13 | Web 面板新增「作息」卡片，支持当日临时调整 |
 | 0.4.12 | 修复延后入睡在起床点附近结束时的零睡眠问题 |
 | 0.4.11 | 延后入睡改为只推入睡、起床点不变（睡眠时长相应变短） |
 | 0.4.10 | 成人场景进行中延后入睡，入睡与起床整体平移 |
@@ -34,6 +42,135 @@
 | 0.1.0 | 首个版本 |
 
 > 章节约定：**新增** = 新功能 / 新配置；**修复** = 行为纠正；**改动** = 语义或默认值调整；**兼容** = 升级注意事项。
+
+---
+
+## 0.4.20
+
+简介：修复通宵窗口尚未到时也显示「今晚通宵」。
+
+### 修复
+- **窗口还没开始就显示通宵**：`_sleep_info` 里
+  `all_nighter = bool(st["sleep_all_nighter"]) and stay_up`
+  只看标志位，完全不看时间窗口；而 `_sync_sleep_state` 只在
+  `now >= sleep_an_max_ts` 时清理，对「还没到」毫无约束。
+  用户改作息后计划落在今晚，白天一整天都会错误显示通宵。
+  现增加窗口约束：`now < an_start` 或 `now >= an_max` 时均不算通宵，
+  标志位仍由 `_sync_sleep_state` 负责清理。
+
+---
+
+## 0.4.19
+
+简介：修复改作息后通宵窗口不重算，面板一直显示过期的「今晚通宵」。
+
+### 修复
+- **通宵时间戳停在旧作息上**：`_init_stay_up_windows` 只在
+  `sleep_day != plan_day` 时调用，改作息时 `sleep_day` 已是当天，
+  整段重掷逻辑被跳过，旧的 `sleep_an_start_ts` 原样保留。
+  实测把 `04:55-09:00` 改成 `23:30-09:30` 后，`an_start` 仍停在
+  `12-14 04:55`。
+  新增 `_rebase_sleep_windows()`，改作息时按当前（含覆盖的）作息
+  重写通宵 / 顺延起床窗口，**不重新掷骰**，避免每改一次作息就
+  重摇熬夜机会。
+
+---
+
+## 0.4.18
+
+简介：修复 `_logical_day` 未跟随作息覆盖，改起床时间后睡眠窗口错位。
+
+### 修复
+- **计日基准与取值基准不一致**：`_logical_day` 调用
+  `_base_logical_day(dt)` 时没传 `wake_override`，用的是配置里的
+  `07:30`；而 `_sleep_clock` 已按覆盖返回 `09:30`。
+  后果是 08:00–09:30 这段本该仍属于昨夜那一轮，却被切成了新的一天，
+  `_cycle_window_dts(plan_day, b0, w)` 拿到的日期与时间对不上。
+  现 `_logical_day` 读取覆盖里的 wake（无覆盖时回落 `base_wake` /
+  配置默认），与 `_sleep_override_for` 的归属判定统一口径。
+
+### 实测
+覆盖 `23:30-09:30`、基准 `07:30`：
+
+| 时刻 | logical_day | wake |
+|---|---|---|
+| 06:00 | 12-12 | 07:30（覆盖未到生效日，正确） |
+| 08:00 | 12-12 | 09:30（修复前为 12-13） |
+| 11:19 | 12-13 | 09:30 |
+
+---
+
+## 0.4.17
+
+简介：修复同时修改起床时间时作息覆盖当场失效。
+
+### 修复
+- **判定基准被自己改掉**：`_base_logical_day` 用当前 `sleep.wake`
+  切分作息日，而 wake 本身也是可被覆盖修改的字段。
+  08:00、wake `07:30` 时算出 `day=12-12`；同一请求把 wake 改成
+  `10:00` 后，`base_logical_day` 退回 `12-11`，`ov.day != cur`，
+  覆盖当场作废——面板显示已保存，实际整天不生效。
+  现 `_base_logical_day` 新增 `wake_override` 参数；
+  `_sleep_override_for` 用覆盖里记录的 `base_wake` 判归属；
+  `_web_set_sleep` 写入时记录改 wake **之前**的基准值。
+  旧数据无 `base_wake` 时回落当前配置，行为不变。
+
+---
+
+## 0.4.16
+
+简介：修复 `_sleep_info` 引用未定义的 `dt`，导致面板整页读不到状态。
+
+### 修复
+- **NameError 被兜底成空数据**：`_sleep_info` 里写成
+  `_sleep_clock("bedtime", dt)`，但该函数内的变量叫 `now`。
+  `_state_payload()` 抛 `NameError`，被 `_web_state` 的 except
+  兜底成空 `data`，前端报「读不到她的状态 / 返回数据里没有驱动数值」。
+  现改为传 `now`。
+
+---
+
+## 0.4.15
+
+简介：修复作息覆盖与 `_base_logical_day` 的无限递归。
+
+### 修复
+- **递归死循环**：0.4.13 批量替换配置读取时，把 `_base_logical_day`
+  里的 `parse_clock(self._cfg("sleep.wake"))` 也换成了 `_sleep_clock()`，
+  形成 `_sleep_override_for → _base_logical_day → _sleep_clock →
+  _sleep_override_for` 的环，`_state_payload()` 触发 `RecursionError`。
+  现改回直接读配置默认值，并加注释说明原因。
+
+---
+
+## 0.4.14
+
+简介：版本号同步，新增真实执行测试。
+
+### 变更
+- `main.py` 的 `VERSION` 与 `metadata.yaml` 同步到 0.4.14。
+- 新增 `test_web_api.py`：桩掉 AstrBot 依赖后真实调用
+  `_web_set_desire` / `_web_set_sleep`，验证参数读写与边界。
+  原有 `test_pause_confirm.py` 只做源码字符串检查，抓不到运行时问题。
+
+---
+
+## 0.4.13
+
+简介：Web 面板新增「作息」卡片，支持当日临时调整。
+
+### 新增
+- 面板「作息」卡片：入睡 / 起床 `type="time"` + 启用作息勾选框，
+  提交到 `POST /{plugin}/sleep` → `_web_set_sleep`。
+  `parse_clock` 校验格式，拒绝入睡起床相同，只写 sleep 配置。
+- **仅当日生效**：state 新增 `sleep_override: {day, bedtime?, wake?}`，
+  按 `_base_logical_day`（以 `sleep.wake` 切天）归属，翻篇自动失效。
+  新增 `_sleep_override_for()` / `_sleep_clock()`。
+  接口只写覆盖，不改 `sleep.bedtime` 配置；`enabled` 仍是长期配置。
+  面板 payload 暴露 `override` / `base_bedtime` / `base_wake`。
+
+### 说明
+- 按钮文案为「仅今日生效」，下方加说明行，避免误以为改了长期配置。
 
 ---
 
