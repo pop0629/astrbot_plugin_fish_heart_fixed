@@ -192,7 +192,7 @@ def _thought_summary(
 
 
 PLUGIN_NAME = "astrbot_plugin_fish_heart_fixed"
-VERSION = "0.4.19"
+VERSION = "0.4.20"
 
 # 注入钩子优先级：AstrBot 按优先级 **降序** 执行。
 # 天使之心 = 40，TTS = 0，这里用 -10 表示最后一个执行（只追加、不覆盖）。
@@ -8121,7 +8121,17 @@ class EmotionCore(Star):
                 st["sleep_wake_shift_minutes"] = 0
 
         stay_up = bool(st.get("sleep_stay_up")) and sleep_len > 0
+        # 「通宵」还要求此刻已进入本晚窗口。只标志位不够：
+        # 用户改作息后计划可能落在未来（如现在 11:24，窗口是今晚 23:30 起），
+        # 此时不该显示「今晚通宵」。窗口结束由 _sync_sleep_state 按 an_max 清理。
         all_nighter = bool(st.get("sleep_all_nighter")) and stay_up
+        if all_nighter:
+            _an_start = float(st.get("sleep_an_start_ts", 0.0) or 0.0)
+            _an_max = float(st.get("sleep_an_max_ts", 0.0) or 0.0)
+            if _an_start > 0 and now_ts < _an_start:
+                all_nighter = False
+            elif _an_max > 0 and now_ts >= _an_max:
+                all_nighter = False
         shift = int(st.get("sleep_stay_up_minutes", 0) or 0)
         wake_shift = int(st.get("sleep_wake_shift_minutes", 0) or 0)
         # 兼容旧版本 mid-cycle 升级：补掷一次计划并同步写入窗口时间戳
