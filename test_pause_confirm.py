@@ -305,8 +305,6 @@ check("递归：base_logical_day 读配置默认值",
 check("递归：注释说明原因", "无限递归" in _bl)
 
 print(f"\n--- fish_heart_fixed 判定: {ok}/{total} ---")
-sys.exit(0 if ok == total else 1)
-
 # ---- 回归：同时改 wake 时覆盖不能当场失效 ----
 _src_fn = src[src.index("def _base_logical_day"):src.index("def _logical_day")]
 check("递归：base_logical_day 支持 wake_override 参数",
@@ -315,5 +313,9 @@ check("覆盖：读取用 base_wake 判定归属",
       'base_wake = ov.get("base_wake")' in src)
 check("覆盖：写入端记录 base_wake",
       '"base_wake": base_wake_now' in src)
+# ---- 回归：_logical_day 必须跟着覆盖的 wake 计日 ----
+_ld = src[src.index("def _logical_day"):src.index("def _logical_day") + 1600]
+check("计日：_logical_day 传 wake_override", "wake_override=_bw" in _ld)
+check("计日：读覆盖里的 wake", '_ov.get("wake")' in _ld)
 
-print(f"\n--- 补充判定: {ok}/{total} ---")
+sys.exit(0 if ok == total else 1)

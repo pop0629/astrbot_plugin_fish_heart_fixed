@@ -192,7 +192,7 @@ def _thought_summary(
 
 
 PLUGIN_NAME = "astrbot_plugin_fish_heart_fixed"
-VERSION = "0.4.17"
+VERSION = "0.4.18"
 
 # 注入钩子优先级：AstrBot 按优先级 **降序** 执行。
 # 天使之心 = 40，TTS = 0，这里用 -10 表示最后一个执行（只追加、不覆盖）。
@@ -7516,7 +7516,15 @@ class EmotionCore(Star):
         生日与纪念日不走这里，始终按真实日历日期计算。
         """
         dt = now or datetime.now()
-        base_day = self._base_logical_day(dt)
+        # 计日必须跟覆盖后的真实起床点一致：用户把 wake 从 07:30 改到
+        # 09:30 后，08:00 这一刻仍属于昨夜那一轮，不能被切成新的一天。
+        # 取覆盖里的基准 wake（无覆盖时回落配置），与 _sleep_overflow
+        # 的归属判定保持同一口径，避免日期挂在错误的晚上。
+        _ov = self._sleep_override_for(dt)
+        _bw = _ov.get("base_wake") if _ov else None
+        if _ov and _ov.get("wake"):
+            _bw = _ov.get("wake")
+        base_day = self._base_logical_day(dt, wake_override=_bw)
         if not self._cfg("sleep.enabled", True):
             return base_day
         st = self.state
