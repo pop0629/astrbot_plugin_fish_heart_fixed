@@ -192,7 +192,7 @@ def _thought_summary(
 
 
 PLUGIN_NAME = "astrbot_plugin_fish_heart_fixed"
-VERSION = "0.4.18"
+VERSION = "0.4.19"
 
 # 注入钩子优先级：AstrBot 按优先级 **降序** 执行。
 # 天使之心 = 40，TTS = 0，这里用 -10 表示最后一个执行（只追加、不覆盖）。
@@ -7480,6 +7480,56 @@ class EmotionCore(Star):
             raw = self._cfg(f"sleep.{key}", default)
         return parse_clock(str(raw or default))
 
+    def _rebase_sleep_windows(self, now: datetime | None = None) -> None:
+        """按当前（可能已被覆盖的）作息重算熬夜/通宵窗口时间戳。
+
+        用户改作息后，旧的 sleep_an_start_ts / sleep_oversleep_until_ts
+        都是按老作息算的，必须按新窗口重写，否则状态显示与实际不符。
+        没有熬夜/通宵计划时只清掉过期标记，不重新掷骰。
+        """
+        st = self.state
+        dt = now or datetime.now()
+        if not self._cfg("sleep.enabled", True):
+            return
+        b = self._sleep_clock("bedtime", dt)
+        w = self._sleep_clock("wake", dt)
+        if not b or not w:
+            return
+        b0 = b[0] * 60 + b[1]
+        w0 = w[0] * 60 + w[1]
+        sleep_len = (w0 - b0) % 1440
+        if sleep_len <= 0:
+            return
+        plan_day = self._logical_day(dt)
+        shift = int(st.get("sleep_stay_up_minutes", 0) or 0)
+        wake_shift = int(st.get("sleep_wake_shift_minutes", 0) or 0)
+        all_nighter = bool(st.get("sleep_all_nighter"))
+
+        if all_nighter:
+            bed_dt, wake_dt = self._cycle_window_dts(plan_day, b0, w0)
+            st["sleep_an_day"] = plan_day
+            st["sleep_an_start_ts"] = bed_dt.timestamp()
+            st["sleep_an_wake_ts"] = wake_dt.timestamp()
+            st["sleep_an_nap_earliest_ts"] = (
+                wake_dt + timedelta(minutes=90)
+            ).timestamp()
+            st["sleep_an_next_bed_ts"] = (bed_dt + timedelta(days=1)).timestamp()
+            st["sleep_an_max_ts"] = (wake_dt + timedelta(days=1)).timestamp()
+        elif wake_shift > 0:
+            _, wake_dt = self._cycle_window_dts(plan_day, b0, w0)
+            st["sleep_oversleep_day"] = plan_day
+            st["sleep_oversleep_start_ts"] = wake_dt.timestamp()
+            st["sleep_oversleep_until_ts"] = (
+                wake_dt + timedelta(minutes=wake_shift)
+            ).timestamp()
+        elif shift > 0 and sleep_len - shift < 120:
+            # 新窗口下原推迟点不足 2h，按通宵处理
+            bed_dt, wake_dt = self._cycle_window_dts(plan_day, b0, w0)
+            st["sleep_all_nighter"] = True
+            st["sleep_stay_up_minutes"] = 0
+            st["sleep_wake_shift_minutes"] = 0
+            self._init_stay_up_windows(plan_day, b0, w0, 0, 0, True)
+
     def _clear_sleep_override(self) -> None:
         self.state["sleep_override"] = {}
 
@@ -9987,6 +10037,15 @@ class EmotionCore(Star):
             if changed.get("enabled") is not None:
                 saved = self._cfg_save()
                 self.state["cfg_saved"] = saved
+
+            # 改了作息就按新窗口重算熬夜/通宵时间戳。
+            # 否则 sleep_an_start_ts 等仍是旧作息算出来的值（例如把
+            # 04:55-09:00 改成 23:30-09:30 后，通宵窗口还停在 04:55），
+            # 面板会一直显示过期的「今晚通宵」。
+            try:
+                self._rebase_sleep_windows(now)
+            except Exception as e:
+                logger.debug("[鱼的心] 重算作息窗口失败: %s", e)
 
             self._save_state()
             # 作息状态按新时间重算，立即生效

@@ -260,7 +260,7 @@ check("临时：状态字段", '"sleep_override": {}' in src)
 check("临时：归属用作息日", 'cur = self._base_logical_day(now, wake_override=base_wake)' in src)
 check("临时：过期失效", 'if day != cur:' in src)
 check("临时：读取优先覆盖", 'ov = self._sleep_override_for(now)' in src)
-check("临时：两处已接入", src.count('self._sleep_clock(') == 4,
+check("临时：三处已接入", src.count('self._sleep_clock(') == 6,
       src.count('self._sleep_clock('))
 check("临时：接口按作息日写", 'day = self._base_logical_day(now, wake_override=base_wake_now)' in src)
 check("临时：接口不写 sleep.bedtime 配置",
