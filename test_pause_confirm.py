@@ -257,12 +257,12 @@ check("作息：pages 已同步", 'id="sleepCard"' in _phtml)
 
 # 作息仅当日生效 / 跨零点归属
 check("临时：状态字段", '"sleep_override": {}' in src)
-check("临时：归属用作息日", 'cur = self._base_logical_day(now, wake_override=base_wake)' in src)
+check("临时：归属用作息日", 'cur = self._base_logical_day(now, wake_override=_judge_wake)' in src)
 check("临时：过期失效", 'if day != cur:' in src)
 check("临时：读取优先覆盖", 'ov = self._sleep_override_for(now)' in src)
 check("临时：三处已接入", src.count('self._sleep_clock(') == 6,
       src.count('self._sleep_clock('))
-check("临时：接口按作息日写", 'day = self._base_logical_day(now, wake_override=base_wake_now)' in src)
+check("临时：接口按作息日写", "day = self._base_logical_day(now, wake_override=judge_wake)" in src)
 check("临时：接口不写 sleep.bedtime 配置",
       'self._cfg_set_path(f"sleep.{key}", norm)' not in src)
 check("临时：开关仍为长期配置", 'self._cfg_set_path("sleep.enabled", en)' in src)
@@ -309,8 +309,8 @@ print(f"\n--- fish_heart_fixed 判定: {ok}/{total} ---")
 _src_fn = src[src.index("def _base_logical_day"):src.index("def _logical_day")]
 check("递归：base_logical_day 支持 wake_override 参数",
       "wake_override" in _src_fn)
-check("覆盖：读取用 base_wake 判定归属",
-      'base_wake = ov.get("base_wake")' in src)
+check("覆盖：读取用覆盖自身 wake 判定归属",
+      '_judge_wake = ov.get("wake") or ov.get("base_wake")' in src)
 check("覆盖：写入端记录 base_wake",
       '"base_wake": base_wake_now' in src)
 # ---- 回归：_logical_day 必须跟着覆盖的 wake 计日 ----

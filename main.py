@@ -192,7 +192,7 @@ def _thought_summary(
 
 
 PLUGIN_NAME = "astrbot_plugin_fish_heart_fixed"
-VERSION = "0.4.20"
+VERSION = "0.4.21"
 
 # 注入钩子优先级：AstrBot 按优先级 **降序** 执行。
 # 天使之心 = 40，TTS = 0，这里用 -10 表示最后一个执行（只追加、不覆盖）。
@@ -7456,17 +7456,31 @@ class EmotionCore(Star):
         day = str(ov.get("day") or "")
         if not day:
             return {}
-        # 用写入时记录的基准 wake 判定归属。
+        # 归属用「覆盖自己那一晚的起床点」，不是基准 wake。
         #
-        # 为什么不能用当前配置的 sleep.wake：用户可能在同一操作里把 wake
-        # 从 07:30 改成 10:00，此时 08:00 的 base_logical_day 会从「今天」
-        # 退回「昨天」，覆盖当场作废——面板显示已保存，实际整天都不生效。
-        # 所以写入时把当时的 wake 记进 base_wake，读取时以它为准。
-        base_wake = ov.get("base_wake")
+        # 一晚的边界是「入睡到起床」，覆盖设了 23:30-08:30 就该到 08:30
+        # 才结束。若用基准 wake(07:30) 判归属，07:30 一到 day 就翻篇，
+        # 覆盖当场作废、回落默认作息——表现为「7:30 准时醒，改的时间没用」。
+        #
+        # 也不能用当前配置的 wake：用户同一请求里可能把 wake 也改了，
+        # 基准一变归属就自我否定（0.4.17 修过的坑）。
+        # 优先级：覆盖里的 wake > 写入时的 base_wake > 当前配置。
+        _judge_wake = ov.get("wake") or ov.get("base_wake")
         try:
-            cur = self._base_logical_day(now, wake_override=base_wake)
+            cur = self._base_logical_day(now, wake_override=_judge_wake)
         except Exception:
             return {}
+        # 补一步：若按覆盖 wake 判定后仍不匹配，再用 base_wake 兜底一次，
+        # 覆盖「改窄起床时间」导致 day 倒退的情形（如 08:30 -> 07:00）。
+        if day != cur:
+            try:
+                _alt = self._base_logical_day(
+                    now, wake_override=ov.get("base_wake")
+                )
+            except Exception:
+                _alt = ""
+            if day != _alt:
+                return {}
         if day != cur:
             return {}
         return ov
@@ -9988,21 +10002,18 @@ class EmotionCore(Star):
         try:
             now = datetime.now()
             # 覆盖绑到「作息日」，不是自然日：凌晨改的仍属于前一晚。
-            # 同时记下此刻的基准 wake——用户可能在同一请求里改 wake，
-            # 而归属判定必须用改之前的那个值，否则会当场失效。
+            # 基准 wake：改之前的配置值，记录备查
             base_wake_now = str(self._cfg("sleep.wake", "07:30"))
-            day = self._base_logical_day(now, wake_override=base_wake_now)
             st = self.state
             ov = st.get("sleep_override")
             if not isinstance(ov, dict):
                 ov = {}
-            # 跨作息日后旧覆盖自然失效，这里顺手清掉，避免脏数据
-            if str(ov.get("day") or "") != day:
-                ov = {}
-            ov["day"] = day
 
+            # 先解析本次要写入的时间，再算归属日。
+            # 归属必须用「改完之后那一晚的起床点」：用户把 07:30 改成
+            # 08:30 并此刻是 08:00 时，这一晚要到 08:30 才结束，不能按
+            # 旧的 07:30 当场翻篇（否则覆盖写入即失效）。
             changed = {}
-
             for key in ("bedtime", "wake"):
                 if key not in kwargs or kwargs.get(key) in (None, ""):
                     continue
@@ -10014,6 +10025,22 @@ class EmotionCore(Star):
                             "data": {}}
                 ov[key] = f"{parsed[0]:02d}:{parsed[1]:02d}"
                 changed[key] = ov[key]
+
+            # 判定用的起床点：本次新值优先，其次旧覆盖，最后配置
+            judge_wake = (
+                ov.get("wake") or str(self._cfg("sleep.wake", "07:30"))
+            )
+            day = self._base_logical_day(now, wake_override=judge_wake)
+            # 若按新 wake 算出的日子比旧覆盖早一天，说明是把起床时间
+            # 改早了（如 08:30 -> 07:00），此时沿用旧 day 避免丢覆盖
+            old_day = str(ov.get("day") or "")
+            if old_day and old_day > day:
+                day = old_day
+
+            # 跨作息日后旧覆盖自然失效，这里顺手清掉，避免脏数据
+            if old_day and old_day != day and old_day < day:
+                ov = {k: v for k, v in ov.items() if k in ("bedtime", "wake")}
+            ov["day"] = day
 
             # 生效后的入睡 / 起床（临时值优先，缺的回落默认）
             b = ov.get("bedtime") or self._cfg("sleep.bedtime", "23:30")
