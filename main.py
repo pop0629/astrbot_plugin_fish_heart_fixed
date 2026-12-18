@@ -192,7 +192,7 @@ def _thought_summary(
 
 
 PLUGIN_NAME = "astrbot_plugin_fish_heart_fixed"
-VERSION = "0.4.21"
+VERSION = "0.4.22"
 
 # 注入钩子优先级：AstrBot 按优先级 **降序** 执行。
 # 天使之心 = 40，TTS = 0，这里用 -10 表示最后一个执行（只追加、不覆盖）。
@@ -4428,13 +4428,17 @@ class EmotionCore(Star):
         #    "今天烦死了""滚去睡""这个没用""笨蛋" 不再被记成骂她。
         #    先摘掉“谁骂你笨/他欺负你”这种替她出头的从句，避免把
         #    “谁骂你笨，就骂他杂鱼”里的“你笨”当成她在被骂。
-        blame_text = _strip_defense(_strip_third_party(t))
-        if _hits_blame_hard(blame_text):
-            events.append("blame_hard")
-        elif _hits_blame_mid(blame_text):
-            events.append("blame_mid")
-        elif _hits_blame_mild(blame_text):
-            events.append("blame_mild")
+        # 责怪判定总开关：关掉后规则三档一条都不判（LLM 辅助判断也会跳）。
+        # 见 perception.blame_detect；与 LLM 辅助的 blame_judge 是两层开关。
+        blame_on = bool(self._cfg("perception.blame_detect", True))
+        if blame_on:
+            blame_text = _strip_defense(_strip_third_party(t))
+            if _hits_blame_hard(blame_text):
+                events.append("blame_hard")
+            elif _hits_blame_mid(blame_text):
+                events.append("blame_mid")
+            elif _hits_blame_mild(blame_text):
+                events.append("blame_mild")
 
         # 2.5) 纯敷衍、又不构成明确责怪：
         #    - 生气/害怕/回避档：仍按最轻一档记，不能白说
@@ -4444,7 +4448,7 @@ class EmotionCore(Star):
         if not events and dismissive_only:
             st["comfort_streak"] = 0
             st["account_streak"] = 0
-            if mode in (MODE_ANGRY, MODE_AFRAID, MODE_SHUT):
+            if blame_on and mode in (MODE_ANGRY, MODE_AFRAID, MODE_SHUT):
                 events.append("blame_mild")
             else:
                 events.append("dismissive")
@@ -4525,6 +4529,8 @@ class EmotionCore(Star):
         默认关闭；失败、超时、JSON 不合法都回退为“不记责怪”。
         这是辅助判断，不参与成人同意。
         """
+        if not bool(self._cfg("perception.blame_detect", True)):
+            return ""
         if not bool(self._cfg("perception.blame_judge", False)):
             return ""
         if not _has_blame_candidate(text):

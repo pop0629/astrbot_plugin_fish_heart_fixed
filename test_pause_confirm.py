@@ -1,3 +1,4 @@
+import json
 #!/usr/bin/env python3
 """fish_heart_fixed 的判定逻辑测试（不加载整个插件）。
 
@@ -317,5 +318,18 @@ check("覆盖：写入端记录 base_wake",
 _ld = src[src.index("def _logical_day"):src.index("def _logical_day") + 1600]
 check("计日：_logical_day 传 wake_override", "wake_override=_bw" in _ld)
 check("计日：读覆盖里的 wake", '_ov.get("wake")' in _ld)
+
+
+_s = json.load(open("/var/minis/workspace/fh_fixed/_conf_schema.json", encoding="utf-8-sig"))
+# ---- 责怪判定开关 blame_detect ----
+_bd = _s["perception"]["items"].get("blame_detect", {})
+check("责怪开关：配置项存在", bool(_bd))
+check("责怪开关：默认开启", _bd.get("default") is True)
+check("责怪开关：三档包在 if blame_on 内",
+      "if blame_on:" in src and 'events.append("blame_hard")' in src)
+check("责怪开关：dismissive 路径也受控",
+      'if blame_on and mode in (MODE_ANGRY, MODE_AFRAID, MODE_SHUT)' in src)
+check("责怪开关：LLM 判断被总开关拦截",
+      'if not bool(self._cfg("perception.blame_detect", True)):' in src)
 
 sys.exit(0 if ok == total else 1)
